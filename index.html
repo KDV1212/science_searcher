@@ -6,6 +6,7 @@
 <title>Научная литература · поиск и перевод</title>
 <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<!-- Стабильная версия Babel 7, чтобы не было ошибки import outside module -->
 <script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
 <style>
   * { box-sizing: border-box; }
@@ -17,11 +18,13 @@
   h1 { margin: 0; font-size: 22px; }
   .h1sub { color: #8b949e; font-weight: 400; font-size: 14px; }
   .subtitle { color: #8b949e; font-size: 12px; margin-top: 2px; }
-  .tabs { display: flex; gap: 6px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
   .tab { background: #21262d; border: 1px solid #30363d; color: #8b949e;
          padding: 6px 14px; border-radius: 16px; font-size: 13px; cursor: pointer; }
   .tab:hover { color: #e6edf3; }
   .tab.active { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+  .scope-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+  .scope-label { color: #8b949e; font-size: 13px; }
   .search-form { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
   .search-input { flex: 1; min-width: 200px; background: #161b22; border: 1px solid #30363d;
                   color: #e6edf3; padding: 10px 14px; border-radius: 8px; font-size: 15px; }
@@ -40,6 +43,7 @@
                                    font-size: 13px; }
   .filter select { cursor: pointer; }
   .filter input.year-input { width: 80px; }
+  .filter select:disabled { opacity: 0.6; cursor: not-allowed; }
   .error-banner { background: #3d1f1f; border: 1px solid #f85149; color: #ffa198;
                   padding: 10px 14px; border-radius: 8px; font-size: 13px;
                   margin-bottom: 12px; }
@@ -54,7 +58,9 @@
   .chip { background: #21262d; border: 1px solid #30363d; color: #8b949e;
           padding: 6px 12px; border-radius: 14px; font-size: 13px; cursor: pointer; }
   .chip:hover { color: #e6edf3; border-color: #58a6ff; }
-  .results-info { color: #8b949e; font-size: 13px; margin-bottom: 12px; }
+  .results-bar { display: flex; justify-content: space-between; align-items: center;
+                 flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .results-info { color: #8b949e; font-size: 13px; }
   .results { display: flex; flex-direction: column; gap: 12px; }
   .result { background: #161b22; border: 1px solid #30363d; border-radius: 10px;
             padding: 16px; }
@@ -76,6 +82,8 @@
   .act-btn.primary { background: #1f6feb; color: #fff; border-color: #1f6feb; }
   .act-btn.primary:hover { background: #388bfd; }
   .act-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .badge-ru { background: #1f2937; border: 1px solid #30363d; color: #8b949e;
+              padding: 4px 8px; border-radius: 6px; font-size: 11px; }
   .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.85);
               display: flex; align-items: center; justify-content: center;
               padding: 16px; z-index: 100; overflow-y: auto; }
@@ -106,9 +114,13 @@
 const { useState, useEffect } = React;
 
 /* ============================================================
-   УТИЛИТЫ (без изменений)
+   КОНСТАНТЫ
    ============================================================ */
+const TARGET_LANG = "ru"; // перевод всегда на русский
 
+/* ============================================================
+   УТИЛИТЫ
+   ============================================================ */
 function reconstructAbstract(inv) {
   if (!inv || typeof inv !== "object") return "";
   const entries = [];
@@ -158,8 +170,40 @@ function isProbablyCyrillic(text) {
 }
 
 /* ============================================================
-   ПЕРЕВОД (без изменений)
+   ПЕРЕВОД: Lingva -> Google gtx -> MyMemory
    ============================================================ */
+
+async function translateViaLingva(text, sourceLang, targetLang) {
+  const chunks = chunkText(text, 400);
+  const out = [];
+  const instances = [
+    "https://lingva.ml",
+    "https://lingva.garudalinux.org",
+    "https://translate.plausibility.cloud",
+  ];
+  for (const chunk of chunks) {
+    let success = false;
+    let lastErr = null;
+    for (const base of instances) {
+      try {
+        const sl = sourceLang && sourceLang !== "auto" ? sourceLang : "auto";
+        const url = base + "/api/v1/" + sl + "/" + targetLang + "/" + encodeURIComponent(chunk);
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        if (data && data.translation) {
+          out.push(data.translation);
+          success = true;
+          break;
+        }
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (!success) throw lastErr || new Error("Lingva failed");
+  }
+  return out.join(" ").trim();
+}
 
 async function translateViaGoogle(text, targetLang) {
   const chunks = chunkText(text, 450);
@@ -178,13 +222,15 @@ async function translateViaGoogle(text, targetLang) {
 }
 
 async function translateViaMyMemory(text, sourceLang, targetLang) {
-  const chunks = chunkText(text, 150);
+  const sl = (!sourceLang || sourceLang === "auto") ? "en" : sourceLang;
+  if (sl === targetLang) return text;
+  const chunks = chunkText(text, 140);
   const out = [];
   for (const chunk of chunks) {
     const url =
       "https://api.mymemory.translated.net/get?q=" +
       encodeURIComponent(chunk) +
-      "&langpair=" + encodeURIComponent(sourceLang) + "|" + encodeURIComponent(targetLang);
+      "&langpair=" + encodeURIComponent(sl) + "|" + encodeURIComponent(targetLang);
     const res = await fetch(url);
     if (!res.ok) throw new Error("mymemory HTTP " + res.status);
     const data = await res.json();
@@ -198,16 +244,26 @@ async function translateText(text, sourceLang, targetLang) {
   if (!text || !text.trim()) return "";
   if (sourceLang === targetLang) return text;
   if (targetLang === "ru" && isProbablyCyrillic(text)) return text;
-  try {
-    return await translateViaGoogle(text, targetLang);
-  } catch (e) {
-    console.warn("Google translate failed:", e.message);
-    return await translateViaMyMemory(text, sourceLang || "en", targetLang);
+
+  const providers = [
+    () => translateViaLingva(text, sourceLang, targetLang),
+    () => translateViaGoogle(text, targetLang),
+    () => translateViaMyMemory(text, sourceLang, targetLang),
+  ];
+  let lastErr;
+  for (const fn of providers) {
+    try {
+      return await fn();
+    } catch (e) {
+      console.warn("Translation provider failed:", e.message);
+      lastErr = e;
+    }
   }
+  throw lastErr || new Error("All translation providers failed");
 }
 
 /* ============================================================
-   ПОИСК: OpenAlex и Crossref (с изменениями)
+   ПОИСК: OpenAlex и Crossref
    ============================================================ */
 
 function normalizeOpenAlex(w) {
@@ -215,8 +271,9 @@ function normalizeOpenAlex(w) {
   const authors = (w.authorships || [])
     .map((a) => a.author && a.author.display_name)
     .filter(Boolean);
-  const venue = (w.primary_location && w.primary_location.source &&
-                 w.primary_location.source.display_name) || "";
+  const sourceObj = w.primary_location && w.primary_location.source;
+  const venue = (sourceObj && sourceObj.display_name) || "";
+  const sourceCountry = ((sourceObj && sourceObj.country_code) || "").toLowerCase();
   return {
     id: w.id,
     title: w.title || w.display_name || "Без названия",
@@ -224,6 +281,7 @@ function normalizeOpenAlex(w) {
     authors,
     year: w.publication_year || null,
     venue,
+    sourceCountry,
     citations: w.cited_by_count || 0,
     doi: w.doi || null,
     pdfUrl: (w.primary_location && w.primary_location.pdf_url) ||
@@ -258,6 +316,7 @@ function normalizeCrossref(w) {
     authors,
     year,
     venue,
+    sourceCountry: "",
     citations: w["is-referenced-by-count"] || 0,
     doi: w.DOI ? "https://doi.org/" + w.DOI : null,
     pdfUrl: (pdfLink && pdfLink.URL) || null,
@@ -269,37 +328,72 @@ function normalizeCrossref(w) {
 }
 
 async function searchOpenAlex(query, opts) {
-  // === ИЗМЕНЕНИЕ 1: добавлен фильтр по автору и исключение Украины ===
   const params = new URLSearchParams({ search: query, "per-page": "50" });
-  const filters = [];
-  if (opts.fromYear) filters.push("from_publication_date:" + opts.fromYear + "-01-01");
-  if (opts.toYear) filters.push("to_publication_date:" + opts.toYear + "-12-31");
-  // Исключаем работы с украинскими аффилиациями
-  filters.push("authorships.countries:!ua");
-  // Если указан автор — добавляем фильтр по raw_author_name
+  const baseFilters = [];
+  if (opts.fromYear) baseFilters.push("from_publication_date:" + opts.fromYear + "-01-01");
+  if (opts.toYear) baseFilters.push("to_publication_date:" + opts.toYear + "-12-31");
+  // Исключаем украинских авторов (по прежнему требованию)
+  baseFilters.push("authorships.countries:!ua");
   if (opts.author && opts.author.trim()) {
-    filters.push("raw_author_name.search:" + opts.author.trim());
+    baseFilters.push("raw_author_name.search:" + opts.author.trim());
   }
-  // Язык: если выбран не "all", добавляем фильтр
   if (opts.language && opts.language !== "all") {
-    filters.push("language:" + opts.language);
+    baseFilters.push("language:" + opts.language);
   }
-  if (filters.length) params.set("filter", filters.join(","));
 
   const sortMap = {
     relevance: "relevance_score:desc",
     citations: "cited_by_count:desc",
     date_desc: "publication_date:desc",
     date_asc: "publication_date:asc",
-    // Сортировка по языку не поддерживается API, делаем на клиенте
-    language_asc: "relevance_score:desc",
+    language_asc: "relevance_score:desc", // сортировка по языку на клиенте
   };
   params.set("sort", sortMap[opts.sort] || "relevance_score:desc");
 
-  const res = await fetch("https://api.openalex.org/works?" + params.toString());
+  // Фильтр по стране журнала
+  let scopeFilter = null;
+  if (opts.journalScope === "russian") {
+    scopeFilter = "primary_location.source.country_code:ru";
+  } else if (opts.journalScope === "foreign") {
+    scopeFilter = "primary_location.source.country_code:!ru";
+  }
+
+  async function doFetch(filters) {
+    const p = new URLSearchParams(params);
+    if (filters.length) p.set("filter", filters.join(","));
+    return await fetch("https://api.openalex.org/works?" + p.toString());
+  }
+
+  let filtersWithScope = scopeFilter ? [...baseFilters, scopeFilter] : baseFilters;
+  let res = await doFetch(filtersWithScope);
+
+  // Если OpenAlex не принял primary_location.source.country_code — пробуем locations.source.country_code
+  if (res.status === 400 && scopeFilter) {
+    let altFilter = null;
+    if (opts.journalScope === "russian") altFilter = "locations.source.country_code:ru";
+    if (opts.journalScope === "foreign") altFilter = "locations.source.country_code:!ru";
+    if (altFilter) {
+      res = await doFetch([...baseFilters, altFilter]);
+    }
+  }
+
+  // Если всё равно 400 — делаем запрос без фильтра страны и фильтруем на клиенте
+  let clientFilterScope = null;
+  if (res.status === 400 && scopeFilter) {
+    res = await doFetch(baseFilters);
+    clientFilterScope = opts.journalScope;
+  }
+
   if (!res.ok) throw new Error("OpenAlex HTTP " + res.status);
   const data = await res.json();
-  return (data.results || []).map(normalizeOpenAlex);
+  let items = (data.results || []).map(normalizeOpenAlex);
+
+  if (clientFilterScope === "russian") {
+    items = items.filter((it) => it.sourceCountry === "ru");
+  } else if (clientFilterScope === "foreign") {
+    items = items.filter((it) => it.sourceCountry !== "ru");
+  }
+  return items;
 }
 
 async function searchCrossref(query, opts) {
@@ -307,8 +401,6 @@ async function searchCrossref(query, opts) {
   const filters = [];
   if (opts.fromYear) filters.push("from-pub-date:" + opts.fromYear + "-01-01");
   if (opts.toYear) filters.push("until-pub-date:" + opts.toYear + "-12-31");
-  // Crossref не поддерживает фильтр по автору через raw_author_name,
-  // но можно использовать query.author
   if (opts.author && opts.author.trim()) {
     params.set("query.author", opts.author.trim());
   }
@@ -321,20 +413,8 @@ async function searchCrossref(query, opts) {
 }
 
 /* ============================================================
-   КОМПОНЕНТЫ (без изменений, кроме добавления сортировки по языку)
+   КОМПОНЕНТЫ
    ============================================================ */
-
-const LANG_LABELS = {
-  ru: "Русский",
-  en: "English",
-  de: "Deutsch",
-  fr: "Français",
-  es: "Español",
-  it: "Italiano",
-  zh: "中文",
-  ja: "日本語",
-  tr: "Türkçe",
-};
 
 function ResultCard({
   item, translation, translating, onTranslate, onDetails,
@@ -346,6 +426,12 @@ function ResultCard({
   const truncated = abstractText && abstractText.length > 400
     ? abstractText.slice(0, 400) + "…"
     : abstractText;
+
+  const titleIsCyr = isProbablyCyrillic(item.title);
+  const abstractIsCyr = !item.abstract || isProbablyCyrillic(item.abstract);
+  const hasFullTranslation = translation && translation.title &&
+                             (!item.abstract || translation.abstract);
+  const needTranslate = !hasFullTranslation && (!titleIsCyr || !abstractIsCyr);
 
   return (
     <div className="result">
@@ -366,10 +452,11 @@ function ResultCard({
         {item.venue && <span> · {item.venue}</span>}
         {item.citations > 0 && <span> · цитирований: {item.citations}</span>}
         {item.language && <span> · язык: {item.language}</span>}
+        {item.sourceCountry && <span> · страна журнала: {item.sourceCountry.toUpperCase()}</span>}
       </div>
       {truncated && <div className="result-abstract">{truncated}</div>}
       <div className="result-actions">
-        {!translation && (
+        {needTranslate && (
           <button
             className="act-btn primary"
             onClick={onTranslate}
@@ -377,6 +464,9 @@ function ResultCard({
           >
             {translating ? "Перевод…" : "🌐 Перевести"}
           </button>
+        )}
+        {!needTranslate && !translation && (
+          <span className="badge-ru">🇷🇺 На русском</span>
         )}
         <button className="act-btn" onClick={onDetails}>Подробнее</button>
         {item.doi && (
@@ -404,6 +494,13 @@ function DetailsModal({
   const abstractText = (translation && translation.abstract) || item.abstract;
   const showOriginal = translation && translation.title &&
                        translation.title !== item.title;
+
+  const titleIsCyr = isProbablyCyrillic(item.title);
+  const abstractIsCyr = !item.abstract || isProbablyCyrillic(item.abstract);
+  const hasFullTranslation = translation && translation.title &&
+                             (!item.abstract || translation.abstract);
+  const needTranslate = !hasFullTranslation && (!titleIsCyr || !abstractIsCyr);
+
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -426,12 +523,13 @@ function DetailsModal({
             {item.citations > 0 && <span> · цитирований: {item.citations}</span>}
             {item.source && <span> · источник: {item.source}</span>}
             {item.language && <span> · язык: {item.language}</span>}
+            {item.sourceCountry && <span> · страна журнала: {item.sourceCountry.toUpperCase()}</span>}
           </div>
           {abstractText
             ? <div className="modal-abstract">{abstractText}</div>
             : <div className="modal-abstract muted">Аннотация отсутствует</div>}
           <div className="modal-actions">
-            {!translation && (
+            {needTranslate && (
               <button
                 className="act-btn primary"
                 onClick={onTranslate}
@@ -467,18 +565,18 @@ function DetailsModal({
 }
 
 /* ============================================================
-   ГЛАВНЫЙ КОМПОНЕНТ (с изменениями)
+   ГЛАВНЫЙ КОМПОНЕНТ
    ============================================================ */
 
 function App() {
   const [query, setQuery] = useState("");
-  const [author, setAuthor] = useState(""); // новое поле
+  const [author, setAuthor] = useState("");
+  const [journalScope, setJournalScope] = useState("foreign"); // russian | foreign
   const [source, setSource] = useState("openalex");
   const [sort, setSort] = useState("relevance");
   const [fromYear, setFromYear] = useState("");
   const [toYear, setToYear] = useState("");
-  const [targetLang, setTargetLang] = useState("ru");
-  const [language, setLanguage] = useState("all"); // новое поле: фильтр по языку
+  const [language, setLanguage] = useState("all");
 
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -487,6 +585,7 @@ function App() {
 
   const [translations, setTranslations] = useState({});
   const [translatingIds, setTranslatingIds] = useState(new Set());
+  const [translatingAll, setTranslatingAll] = useState(false);
 
   const [selected, setSelected] = useState(null);
   const [bookmarks, setBookmarks] = useState([]);
@@ -505,23 +604,41 @@ function App() {
     } catch (e) { /* ignore */ }
   }, [bookmarks]);
 
+  // Для российских журналов принудительно OpenAlex
   useEffect(() => {
-    setTranslations({});
-  }, [targetLang]);
+    if (journalScope === "russian" && source === "crossref") {
+      setSource("openalex");
+    }
+  }, [journalScope, source]);
 
-  async function handleSearch(e) {
-    if (e) e.preventDefault();
-    if (!query.trim() && !author.trim()) return; // можно искать только по автору
+  async function runSearch(optsOverride = {}) {
+    const effectiveScope = optsOverride.journalScope || journalScope;
+    const effectiveSource = optsOverride.source || (effectiveScope === "russian" ? "openalex" : source);
+    const q = (optsOverride.query !== undefined ? optsOverride.query : query).trim();
+    const auth = (optsOverride.author !== undefined ? optsOverride.author : author).trim();
+    if (!q && !auth) return;
+
     setLoading(true);
     setError(null);
     setTranslations({});
     setHasSearched(true);
     setTab("search");
+
     try {
-      const opts = { sort, fromYear, toYear, author: author.trim(), language };
-      const items = source === "openalex"
-        ? await searchOpenAlex(query.trim() || "*", opts) // если запрос пуст, ищем по автору
-        : await searchCrossref(query.trim(), opts);
+      const opts = {
+        sort,
+        fromYear,
+        toYear,
+        author: auth,
+        language,
+        journalScope: effectiveScope,
+      };
+      let items;
+      if (effectiveSource === "openalex") {
+        items = await searchOpenAlex(q || "*", opts);
+      } else {
+        items = await searchCrossref(q, opts);
+      }
       setResults(items);
     } catch (e) {
       console.error(e);
@@ -532,8 +649,25 @@ function App() {
     }
   }
 
+  function handleSearch(e) {
+    if (e) e.preventDefault();
+    if (!query.trim() && !author.trim()) return;
+    runSearch();
+  }
+
+  function changeScope(newScope) {
+    setJournalScope(newScope);
+    setTranslations({});
+    if (hasSearched && (query.trim() || author.trim())) {
+      runSearch({ journalScope: newScope });
+    }
+  }
+
   async function translateItem(item) {
-    if (translations[item.id] || translatingIds.has(item.id)) return;
+    const existing = translations[item.id];
+    const hasFull = existing && existing.title && (!item.abstract || existing.abstract);
+    if (hasFull || translatingIds.has(item.id)) return;
+
     setTranslatingIds((prev) => {
       const next = new Set(prev);
       next.add(item.id);
@@ -541,11 +675,16 @@ function App() {
     });
     try {
       const src = item.language || "en";
+      const needTitle = !existing || !existing.title;
+      const needAbstract = item.abstract && (!existing || !existing.abstract);
+
       const [title, abstract] = await Promise.all([
-        translateText(item.title, src, targetLang),
-        item.abstract
-          ? translateText(item.abstract.slice(0, 2000), src, targetLang)
-          : Promise.resolve(""),
+        needTitle
+          ? translateText(item.title, src, TARGET_LANG)
+          : Promise.resolve(existing.title || item.title),
+        needAbstract
+          ? translateText(item.abstract.slice(0, 2000), src, TARGET_LANG)
+          : Promise.resolve((existing && existing.abstract) || ""),
       ]);
       setTranslations((prev) => ({
         ...prev,
@@ -563,6 +702,42 @@ function App() {
     }
   }
 
+  async function translateAllTitles() {
+    if (translatingAll) return;
+    setTranslatingAll(true);
+    setError(null);
+    try {
+      const items = sortedDisplayed;
+      for (const item of items) {
+        if (translations[item.id] && translations[item.id].title) continue;
+        if (isProbablyCyrillic(item.title)) continue;
+        setTranslatingIds((prev) => new Set(prev).add(item.id));
+        try {
+          const src = item.language || "en";
+          const title = await translateText(item.title, src, TARGET_LANG);
+          setTranslations((prev) => ({
+            ...prev,
+            [item.id]: {
+              ...(prev[item.id] || { abstract: "" }),
+              title,
+            },
+          }));
+        } catch (e) {
+          console.warn("Batch title translation failed for", item.id, e);
+        } finally {
+          setTranslatingIds((prev) => {
+            const next = new Set(prev);
+            next.delete(item.id);
+            return next;
+          });
+        }
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    } finally {
+      setTranslatingAll(false);
+    }
+  }
+
   function toggleBookmark(item) {
     setBookmarks((prev) => {
       const exists = prev.some((b) => b.id === item.id);
@@ -574,18 +749,18 @@ function App() {
   const bookmarkIds = new Set(bookmarks.map((b) => b.id));
   const displayed = tab === "bookmarks" ? bookmarks : results;
 
-  // === ИЗМЕНЕНИЕ 2: сортировка по языку на клиенте ===
+  // Клиентская сортировка по языку
   const sortedDisplayed = [...displayed].sort((a, b) => {
     if (sort === "language_asc") {
       return (a.language || "zz").localeCompare(b.language || "zz");
     }
-    return 0; // для остальных сортировок порядок не меняем
+    return 0;
   });
 
   const examples = [
     "COVID-19 vaccine", "machine learning", "quantum computing",
     "climate change", "CRISPR", "blockchain", "neural networks",
-    "renewable energy",
+    "renewable energy", "правовое регулирование", "искусственный интеллект",
   ];
 
   return (
@@ -594,7 +769,7 @@ function App() {
         <div>
           <h1>📚 Научная литература <span className="h1sub">· с переводом</span></h1>
           <div className="subtitle">
-            Поиск по OpenAlex и Crossref · перевод заголовков и аннотаций
+            Поиск по OpenAlex и Crossref · фильтр по российским / зарубежным журналам · перевод на русский
           </div>
         </div>
         <div className="tabs">
@@ -612,6 +787,24 @@ function App() {
           </button>
         </div>
       </header>
+
+      {tab === "search" && (
+        <div className="scope-row">
+          <span className="scope-label">Журналы:</span>
+          <button
+            className={"tab" + (journalScope === "foreign" ? " active" : "")}
+            onClick={() => changeScope("foreign")}
+          >
+            🌍 Зарубежные
+          </button>
+          <button
+            className={"tab" + (journalScope === "russian" ? " active" : "")}
+            onClick={() => changeScope("russian")}
+          >
+            🇷🇺 Российские
+          </button>
+        </div>
+      )}
 
       {tab === "search" && (
         <form className="search-form" onSubmit={handleSearch}>
@@ -643,11 +836,18 @@ function App() {
         <div className="filters">
           <label className="filter">
             <span>Источник:</span>
-            <select value={source} onChange={(e) => setSource(e.target.value)}>
+            <select
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              disabled={journalScope === "russian"}
+            >
               <option value="openalex">OpenAlex</option>
-              <option value="crossref">Crossref</option>
+              {journalScope !== "russian" && <option value="crossref">Crossref</option>}
             </select>
           </label>
+          {journalScope === "russian" && (
+            <span className="scope-label">(для российских журналов используется OpenAlex)</span>
+          )}
           {source === "openalex" && (
             <label className="filter">
               <span>Сортировка:</span>
@@ -661,7 +861,7 @@ function App() {
             </label>
           )}
           <label className="filter">
-            <span>Язык:</span>
+            <span>Язык публикации:</span>
             <select value={language} onChange={(e) => setLanguage(e.target.value)}>
               <option value="all">Все языки</option>
               <option value="en">English</option>
@@ -688,14 +888,6 @@ function App() {
               value={toYear} onChange={(e) => setToYear(e.target.value)}
               placeholder="2025" min="1900" max="2030"
             />
-          </label>
-          <label className="filter">
-            <span>Перевод на:</span>
-            <select value={targetLang} onChange={(e) => setTargetLang(e.target.value)}>
-              {Object.entries(LANG_LABELS).map(([code, label]) => (
-                <option key={code} value={code}>{label}</option>
-              ))}
-            </select>
           </label>
         </div>
       )}
@@ -730,18 +922,30 @@ function App() {
         results.length === 0 && (
         <div className="empty">
           <h3>Ничего не найдено</h3>
-          <div>Попробуйте изменить формулировку запроса, автора или год</div>
+          <div>Попробуйте изменить запрос, автора, язык или переключить журналы (российские / зарубежные)</div>
         </div>
       )}
 
       {sortedDisplayed.length > 0 && (
         <>
-          <div className="results-info">
-            {tab === "search"
-              ? "Найдено: " + sortedDisplayed.length +
-                (source === "openalex" ? " · источник: OpenAlex" : " · источник: Crossref") +
-                (sort === "language_asc" ? " · сортировка по языку" : "")
-              : "Закладок: " + bookmarks.length}
+          <div className="results-bar">
+            <div className="results-info">
+              {tab === "search"
+                ? "Найдено: " + sortedDisplayed.length +
+                  (source === "openalex" ? " · источник: OpenAlex" : " · источник: Crossref") +
+                  (journalScope === "russian" ? " · 🇷🇺 российские журналы" : " · 🌍 зарубежные журналы") +
+                  (sort === "language_asc" ? " · сортировка по языку" : "")
+                : "Закладок: " + bookmarks.length}
+            </div>
+            {tab === "search" && sortedDisplayed.length > 0 && (
+              <button
+                className="act-btn primary"
+                onClick={translateAllTitles}
+                disabled={translatingAll}
+              >
+                {translatingAll ? "Перевод заголовков…" : "🌐 Перевести заголовки"}
+              </button>
+            )}
           </div>
           <div className="results">
             {sortedDisplayed.map((item) => (
