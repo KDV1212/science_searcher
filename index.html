@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Научная литература · поиск и перевод</title>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d1117; color: #e6edf3;
+         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .app { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  .header { display: flex; justify-content: space-between; align-items: flex-start;
+            gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: 22px; }
+  .h1sub { color: #8b949e; font-weight: 400; font-size: 14px; }
+  .subtitle { color: #8b949e; font-size: 12px; margin-top: 2px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { background: #21262d; border: 1px solid #30363d; color: #8b949e;
+         padding: 6px 14px; border-radius: 16px; font-size: 13px; cursor: pointer; }
+  .tab:hover { color: #e6edf3; }
+  .tab.active { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+  .search-form { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .search-input { flex: 1; min-width: 200px; background: #161b22; border: 1px solid #30363d;
+                  color: #e6edf3; padding: 10px 14px; border-radius: 8px; font-size: 15px; }
+  .search-input:focus { outline: none; border-color: #58a6ff; }
+  .btn { padding: 10px 18px; border-radius: 8px; font-weight: 600;
+         font-size: 14px; cursor: pointer; border: none; }
+  .btn.primary { background: #238636; color: #fff; }
+  .btn.primary:hover:not(:disabled) { background: #2ea043; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px;
+             background: #161b22; border: 1px solid #30363d; border-radius: 8px;
+             margin-bottom: 16px; align-items: center; }
+  .filter { display: flex; gap: 6px; align-items: center; font-size: 13px; color: #8b949e; }
+  .filter select, .filter input { background: #0d1117; border: 1px solid #30363d;
+                                   color: #e6edf3; padding: 6px 10px; border-radius: 6px;
+                                   font-size: 13px; }
+  .filter select { cursor: pointer; }
+  .filter input.year-input { width: 80px; }
+  .error-banner { background: #3d1f1f; border: 1px solid #f85149; color: #ffa198;
+                  padding: 10px 14px; border-radius: 8px; font-size: 13px;
+                  margin-bottom: 12px; }
+  .loader, .empty { text-align: center; padding: 60px 20px; color: #8b949e; }
+  .empty h3 { color: #c9d1d9; margin: 0 0 8px; }
+  .spinner { display: inline-block; width: 32px; height: 32px;
+             border: 3px solid #30363d; border-top-color: #58a6ff;
+             border-radius: 50%; animation: spin 0.8s linear infinite;
+             margin-bottom: 12px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 8px; }
+  .chip { background: #21262d; border: 1px solid #30363d; color: #8b949e;
+          padding: 6px 12px; border-radius: 14px; font-size: 13px; cursor: pointer; }
+  .chip:hover { color: #e6edf3; border-color: #58a6ff; }
+  .results-info { color: #8b949e; font-size: 13px; margin-bottom: 12px; }
+  .results { display: flex; flex-direction: column; gap: 12px; }
+  .result { background: #161b22; border: 1px solid #30363d; border-radius: 10px;
+            padding: 16px; }
+  .result:hover { border-color: #58a6ff; }
+  .result-title { font-size: 16px; font-weight: 700; line-height: 1.4;
+                  color: #e6edf3; margin-bottom: 4px; }
+  .result-original-title { font-size: 12px; color: #6e7681;
+                           font-style: italic; margin-bottom: 6px; }
+  .result-meta { font-size: 13px; color: #8b949e; margin-top: 2px; }
+  .result-abstract { font-size: 13px; color: #c9d1d9; line-height: 1.55;
+                     margin-top: 8px; padding-top: 8px;
+                     border-top: 1px dashed #30363d; }
+  .result-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .act-btn { background: #21262d; border: 1px solid #30363d; color: #c9d1d9;
+             padding: 6px 12px; border-radius: 6px; font-size: 12px;
+             cursor: pointer; text-decoration: none;
+             display: inline-flex; align-items: center; gap: 4px; }
+  .act-btn:hover { background: #30363d; color: #e6edf3; }
+  .act-btn.primary { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+  .act-btn.primary:hover { background: #388bfd; }
+  .act-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+              display: flex; align-items: center; justify-content: center;
+              padding: 16px; z-index: 100; overflow-y: auto; }
+  .modal { background: #161b22; border: 1px solid #30363d; border-radius: 12px;
+           max-width: 780px; width: 100%; max-height: 92vh; overflow-y: auto; }
+  .modal-header { padding: 18px 20px; border-bottom: 1px solid #30363d;
+                  display: flex; justify-content: space-between;
+                  align-items: flex-start; gap: 12px; }
+  .modal-header h2 { margin: 0; font-size: 18px; line-height: 1.35; }
+  .modal-original-title { font-size: 12px; color: #6e7681;
+                          font-style: italic; margin-top: 4px; }
+  .modal-close { background: none; border: none; color: #8b949e;
+                 font-size: 26px; cursor: pointer; line-height: 1; padding: 0 4px; }
+  .modal-close:hover { color: #e6edf3; }
+  .modal-body { padding: 20px; }
+  .modal-authors { font-size: 13px; color: #c9d1d9; margin-bottom: 6px; }
+  .modal-meta { font-size: 12px; color: #8b949e; margin-bottom: 12px; }
+  .modal-abstract { font-size: 14px; color: #c9d1d9; line-height: 1.65;
+                    white-space: pre-wrap; }
+  .modal-abstract.muted { color: #6e7681; font-style: italic; }
+  .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px;
+                   padding-top: 16px; border-top: 1px solid #30363d; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect } = React;
+
+/* ============================================================
+   УТИЛИТЫ (без изменений)
+   ============================================================ */
+
+function reconstructAbstract(inv) {
+  if (!inv || typeof inv !== "object") return "";
+  const entries = [];
+  for (const [word, positions] of Object.entries(inv)) {
+    if (!Array.isArray(positions)) continue;
+    for (const pos of positions) entries.push([pos, word]);
+  }
+  entries.sort((a, b) => a[0] - b[0]);
+  return entries.map((e) => e[1]).join(" ");
+}
+
+function chunkText(text, maxLen) {
+  if (!text) return [];
+  if (text.length <= maxLen) return [text];
+  const sentences = text.match(/[^.!?\n]+[.!?\n]*/g) || [text];
+  const chunks = [];
+  let cur = "";
+  for (const s of sentences) {
+    const trimmed = s.trim();
+    if (!trimmed) continue;
+    if (trimmed.length > maxLen) {
+      const words = trimmed.split(/\s+/);
+      for (const w of words) {
+        if ((cur + " " + w).length > maxLen && cur) {
+          chunks.push(cur.trim());
+          cur = w;
+        } else {
+          cur = cur ? cur + " " + w : w;
+        }
+      }
+    } else if ((cur + " " + trimmed).length > maxLen && cur) {
+      chunks.push(cur.trim());
+      cur = trimmed;
+    } else {
+      cur = cur ? cur + " " + trimmed : trimmed;
+    }
+  }
+  if (cur.trim()) chunks.push(cur.trim());
+  return chunks;
+}
+
+function isProbablyCyrillic(text) {
+  if (!text) return false;
+  const cyr = (text.match(/[а-яА-ЯёЁ]/g) || []).length;
+  const lat = (text.match(/[a-zA-Z]/g) || []).length;
+  return cyr > lat && cyr > 5;
+}
+
+/* ============================================================
+   ПЕРЕВОД (без изменений)
+   ============================================================ */
+
+async function translateViaGoogle(text, targetLang) {
+  const chunks = chunkText(text, 450);
+  const out = [];
+  for (const chunk of chunks) {
+    const url =
+      "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" +
+      targetLang + "&dt=t&q=" + encodeURIComponent(chunk);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("google HTTP " + res.status);
+    const data = await res.json();
+    const translated = (data[0] || []).map((seg) => seg[0]).join("");
+    out.push(translated);
+  }
+  return out.join(" ").trim();
+}
+
+async function translateViaMyMemory(text, sourceLang, targetLang) {
+  const chunks = chunkText(text, 150);
+  const out = [];
+  for (const chunk of chunks) {
+    const url =
+      "https://api.mymemory.translated.net/get?q=" +
+      encodeURIComponent(chunk) +
+      "&langpair=" + encodeURIComponent(sourceLang) + "|" + encodeURIComponent(targetLang);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("mymemory HTTP " + res.status);
+    const data = await res.json();
+    if (data.responseStatus !== 200) throw new Error("mymemory " + data.responseStatus);
+    out.push(data.responseData.translatedText);
+  }
+  return out.join(" ").trim();
+}
+
+async function translateText(text, sourceLang, targetLang) {
+  if (!text || !text.trim()) return "";
+  if (sourceLang === targetLang) return text;
+  if (targetLang === "ru" && isProbablyCyrillic(text)) return text;
+  try {
+    return await translateViaGoogle(text, targetLang);
+  } catch (e) {
+    console.warn("Google translate failed:", e.message);
+    return await translateViaMyMemory(text, sourceLang || "en", targetLang);
+  }
+}
+
+/* ============================================================
+   ПОИСК: OpenAlex и Crossref (с изменениями)
+   ============================================================ */
+
+function normalizeOpenAlex(w) {
+  const abstract = reconstructAbstract(w.abstract_inverted_index);
+  const authors = (w.authorships || [])
+    .map((a) => a.author && a.author.display_name)
+    .filter(Boolean);
+  const venue = (w.primary_location && w.primary_location.source &&
+                 w.primary_location.source.display_name) || "";
+  return {
+    id: w.id,
+    title: w.title || w.display_name || "Без названия",
+    abstract,
+    authors,
+    year: w.publication_year || null,
+    venue,
+    citations: w.cited_by_count || 0,
+    doi: w.doi || null,
+    pdfUrl: (w.primary_location && w.primary_location.pdf_url) ||
+            (w.open_access && w.open_access.oa_url) || null,
+    landingUrl: w.id,
+    source: "OpenAlex",
+    language: w.language || "en",
+    type: w.type,
+  };
+}
+
+function normalizeCrossref(w) {
+  const authors = (w.author || [])
+    .map((a) => [a.given, a.family].filter(Boolean).join(" "))
+    .filter(Boolean);
+  const abstract = (w.abstract || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  const year =
+    (w.published && w.published["date-parts"] && w.published["date-parts"][0] &&
+     w.published["date-parts"][0][0]) ||
+    (w["published-print"] && w["published-print"]["date-parts"] &&
+     w["published-print"]["date-parts"][0] && w["published-print"]["date-parts"][0][0]) ||
+    (w["published-online"] && w["published-online"]["date-parts"] &&
+     w["published-online"]["date-parts"][0] && w["published-online"]["date-parts"][0][0]) ||
+    (w.created && w.created["date-parts"] && w.created["date-parts"][0] &&
+     w.created["date-parts"][0][0]) || null;
+  const venue = (w["container-title"] && w["container-title"][0]) || "";
+  const pdfLink = (w.link || []).find((l) => (l["content-type"] || "").includes("pdf"));
+  return {
+    id: w.DOI ? "https://doi.org/" + w.DOI : w.URL,
+    title: (w.title && w.title[0]) || "Без названия",
+    abstract,
+    authors,
+    year,
+    venue,
+    citations: w["is-referenced-by-count"] || 0,
+    doi: w.DOI ? "https://doi.org/" + w.DOI : null,
+    pdfUrl: (pdfLink && pdfLink.URL) || null,
+    landingUrl: w.URL,
+    source: "Crossref",
+    language: "en",
+    type: w.type,
+  };
+}
+
+async function searchOpenAlex(query, opts) {
+  // === ИЗМЕНЕНИЕ 1: добавлен фильтр по автору и исключение Украины ===
+  const params = new URLSearchParams({ search: query, "per-page": "50" });
+  const filters = [];
+  if (opts.fromYear) filters.push("from_publication_date:" + opts.fromYear + "-01-01");
+  if (opts.toYear) filters.push("to_publication_date:" + opts.toYear + "-12-31");
+  // Исключаем работы с украинскими аффилиациями
+  filters.push("authorships.countries:!ua");
+  // Если указан автор — добавляем фильтр по raw_author_name
+  if (opts.author && opts.author.trim()) {
+    filters.push("raw_author_name.search:" + opts.author.trim());
+  }
+  // Язык: если выбран не "all", добавляем фильтр
+  if (opts.language && opts.language !== "all") {
+    filters.push("language:" + opts.language);
+  }
+  if (filters.length) params.set("filter", filters.join(","));
+
+  const sortMap = {
+    relevance: "relevance_score:desc",
+    citations: "cited_by_count:desc",
+    date_desc: "publication_date:desc",
+    date_asc: "publication_date:asc",
+    // Сортировка по языку не поддерживается API, делаем на клиенте
+    language_asc: "relevance_score:desc",
+  };
+  params.set("sort", sortMap[opts.sort] || "relevance_score:desc");
+
+  const res = await fetch("https://api.openalex.org/works?" + params.toString());
+  if (!res.ok) throw new Error("OpenAlex HTTP " + res.status);
+  const data = await res.json();
+  return (data.results || []).map(normalizeOpenAlex);
+}
+
+async function searchCrossref(query, opts) {
+  const params = new URLSearchParams({ query, rows: "50" });
+  const filters = [];
+  if (opts.fromYear) filters.push("from-pub-date:" + opts.fromYear + "-01-01");
+  if (opts.toYear) filters.push("until-pub-date:" + opts.toYear + "-12-31");
+  // Crossref не поддерживает фильтр по автору через raw_author_name,
+  // но можно использовать query.author
+  if (opts.author && opts.author.trim()) {
+    params.set("query.author", opts.author.trim());
+  }
+  if (filters.length) params.set("filter", filters.join(","));
+
+  const res = await fetch("https://api.crossref.org/works?" + params.toString());
+  if (!res.ok) throw new Error("Crossref HTTP " + res.status);
+  const data = await res.json();
+  return ((data.message && data.message.items) || []).map(normalizeCrossref);
+}
+
+/* ============================================================
+   КОМПОНЕНТЫ (без изменений, кроме добавления сортировки по языку)
+   ============================================================ */
+
+const LANG_LABELS = {
+  ru: "Русский",
+  en: "English",
+  de: "Deutsch",
+  fr: "Français",
+  es: "Español",
+  it: "Italiano",
+  zh: "中文",
+  ja: "日本語",
+  tr: "Türkçe",
+};
+
+function ResultCard({
+  item, translation, translating, onTranslate, onDetails,
+  bookmarked, onToggleBookmark,
+}) {
+  const showOriginal = translation && translation.title &&
+                       translation.title !== item.title;
+  const abstractText = (translation && translation.abstract) || item.abstract;
+  const truncated = abstractText && abstractText.length > 400
+    ? abstractText.slice(0, 400) + "…"
+    : abstractText;
+
+  return (
+    <div className="result">
+      <div className="result-title">
+        {(translation && translation.title) || item.title}
+      </div>
+      {showOriginal && (
+        <div className="result-original-title">{item.title}</div>
+      )}
+      {item.authors.length > 0 && (
+        <div className="result-meta">
+          {item.authors.slice(0, 4).join(", ")}
+          {item.authors.length > 4 && " и др. (всего " + item.authors.length + ")"}
+        </div>
+      )}
+      <div className="result-meta">
+        {item.year && <span>{item.year}</span>}
+        {item.venue && <span> · {item.venue}</span>}
+        {item.citations > 0 && <span> · цитирований: {item.citations}</span>}
+        {item.language && <span> · язык: {item.language}</span>}
+      </div>
+      {truncated && <div className="result-abstract">{truncated}</div>}
+      <div className="result-actions">
+        {!translation && (
+          <button
+            className="act-btn primary"
+            onClick={onTranslate}
+            disabled={translating}
+          >
+            {translating ? "Перевод…" : "🌐 Перевести"}
+          </button>
+        )}
+        <button className="act-btn" onClick={onDetails}>Подробнее</button>
+        {item.doi && (
+          <a className="act-btn" href={item.doi} target="_blank" rel="noopener">
+            DOI ↗
+          </a>
+        )}
+        {item.pdfUrl && (
+          <a className="act-btn" href={item.pdfUrl} target="_blank" rel="noopener">
+            PDF ↗
+          </a>
+        )}
+        <button className="act-btn" onClick={onToggleBookmark}>
+          {bookmarked ? "★ В закладках" : "☆ Сохранить"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DetailsModal({
+  item, translation, translating, onTranslate, onClose,
+  bookmarked, onToggleBookmark,
+}) {
+  const abstractText = (translation && translation.abstract) || item.abstract;
+  const showOriginal = translation && translation.title &&
+                       translation.title !== item.title;
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div>
+            <h2>{(translation && translation.title) || item.title}</h2>
+            {showOriginal && (
+              <div className="modal-original-title">{item.title}</div>
+            )}
+          </div>
+          <button className="modal-close" onClick={onClose}>×</button>
+        </div>
+        <div className="modal-body">
+          {item.authors.length > 0 && (
+            <div className="modal-authors">{item.authors.join(", ")}</div>
+          )}
+          <div className="modal-meta">
+            {item.year && <span>{item.year}</span>}
+            {item.venue && <span> · {item.venue}</span>}
+            {item.citations > 0 && <span> · цитирований: {item.citations}</span>}
+            {item.source && <span> · источник: {item.source}</span>}
+            {item.language && <span> · язык: {item.language}</span>}
+          </div>
+          {abstractText
+            ? <div className="modal-abstract">{abstractText}</div>
+            : <div className="modal-abstract muted">Аннотация отсутствует</div>}
+          <div className="modal-actions">
+            {!translation && (
+              <button
+                className="act-btn primary"
+                onClick={onTranslate}
+                disabled={translating}
+              >
+                {translating ? "Перевод…" : "🌐 Перевести"}
+              </button>
+            )}
+            {item.doi && (
+              <a className="act-btn" href={item.doi} target="_blank" rel="noopener">
+                DOI ↗
+              </a>
+            )}
+            {item.pdfUrl && (
+              <a className="act-btn" href={item.pdfUrl} target="_blank" rel="noopener">
+                PDF ↗
+              </a>
+            )}
+            {item.landingUrl && (
+              <a className="act-btn" href={item.landingUrl}
+                 target="_blank" rel="noopener">
+                Страница ↗
+              </a>
+            )}
+            <button className="act-btn" onClick={onToggleBookmark}>
+              {bookmarked ? "★ В закладках" : "☆ Сохранить"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   ГЛАВНЫЙ КОМПОНЕНТ (с изменениями)
+   ============================================================ */
+
+function App() {
+  const [query, setQuery] = useState("");
+  const [author, setAuthor] = useState(""); // новое поле
+  const [source, setSource] = useState("openalex");
+  const [sort, setSort] = useState("relevance");
+  const [fromYear, setFromYear] = useState("");
+  const [toYear, setToYear] = useState("");
+  const [targetLang, setTargetLang] = useState("ru");
+  const [language, setLanguage] = useState("all"); // новое поле: фильтр по языку
+
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [hasSearched, setHasSearched] = useState(false);
+
+  const [translations, setTranslations] = useState({});
+  const [translatingIds, setTranslatingIds] = useState(new Set());
+
+  const [selected, setSelected] = useState(null);
+  const [bookmarks, setBookmarks] = useState([]);
+  const [tab, setTab] = useState("search");
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("sci_lit_bookmarks");
+      if (raw) setBookmarks(JSON.parse(raw));
+    } catch (e) { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("sci_lit_bookmarks", JSON.stringify(bookmarks.slice(0, 200)));
+    } catch (e) { /* ignore */ }
+  }, [bookmarks]);
+
+  useEffect(() => {
+    setTranslations({});
+  }, [targetLang]);
+
+  async function handleSearch(e) {
+    if (e) e.preventDefault();
+    if (!query.trim() && !author.trim()) return; // можно искать только по автору
+    setLoading(true);
+    setError(null);
+    setTranslations({});
+    setHasSearched(true);
+    setTab("search");
+    try {
+      const opts = { sort, fromYear, toYear, author: author.trim(), language };
+      const items = source === "openalex"
+        ? await searchOpenAlex(query.trim() || "*", opts) // если запрос пуст, ищем по автору
+        : await searchCrossref(query.trim(), opts);
+      setResults(items);
+    } catch (e) {
+      console.error(e);
+      setError("Ошибка поиска: " + e.message);
+      setResults([]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function translateItem(item) {
+    if (translations[item.id] || translatingIds.has(item.id)) return;
+    setTranslatingIds((prev) => {
+      const next = new Set(prev);
+      next.add(item.id);
+      return next;
+    });
+    try {
+      const src = item.language || "en";
+      const [title, abstract] = await Promise.all([
+        translateText(item.title, src, targetLang),
+        item.abstract
+          ? translateText(item.abstract.slice(0, 2000), src, targetLang)
+          : Promise.resolve(""),
+      ]);
+      setTranslations((prev) => ({
+        ...prev,
+        [item.id]: { title, abstract },
+      }));
+    } catch (e) {
+      console.error("Translation failed:", e);
+      setError("Не удалось перевести: " + (e.message || "неизвестная ошибка"));
+    } finally {
+      setTranslatingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+    }
+  }
+
+  function toggleBookmark(item) {
+    setBookmarks((prev) => {
+      const exists = prev.some((b) => b.id === item.id);
+      if (exists) return prev.filter((b) => b.id !== item.id);
+      return [item, ...prev];
+    });
+  }
+
+  const bookmarkIds = new Set(bookmarks.map((b) => b.id));
+  const displayed = tab === "bookmarks" ? bookmarks : results;
+
+  // === ИЗМЕНЕНИЕ 2: сортировка по языку на клиенте ===
+  const sortedDisplayed = [...displayed].sort((a, b) => {
+    if (sort === "language_asc") {
+      return (a.language || "zz").localeCompare(b.language || "zz");
+    }
+    return 0; // для остальных сортировок порядок не меняем
+  });
+
+  const examples = [
+    "COVID-19 vaccine", "machine learning", "quantum computing",
+    "climate change", "CRISPR", "blockchain", "neural networks",
+    "renewable energy",
+  ];
+
+  return (
+    <div className="app">
+      <header className="header">
+        <div>
+          <h1>📚 Научная литература <span className="h1sub">· с переводом</span></h1>
+          <div className="subtitle">
+            Поиск по OpenAlex и Crossref · перевод заголовков и аннотаций
+          </div>
+        </div>
+        <div className="tabs">
+          <button
+            className={"tab" + (tab === "search" ? " active" : "")}
+            onClick={() => setTab("search")}
+          >
+            Поиск
+          </button>
+          <button
+            className={"tab" + (tab === "bookmarks" ? " active" : "")}
+            onClick={() => setTab("bookmarks")}
+          >
+            ★ Закладки ({bookmarks.length})
+          </button>
+        </div>
+      </header>
+
+      {tab === "search" && (
+        <form className="search-form" onSubmit={handleSearch}>
+          <input
+            className="search-input"
+            type="search"
+            placeholder="Ключевые слова (необязательно, если ищете по автору)…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <input
+            className="search-input"
+            type="text"
+            placeholder="Автор (Фамилия И.О.)…"
+            value={author}
+            onChange={(e) => setAuthor(e.target.value)}
+          />
+          <button
+            className="btn primary"
+            type="submit"
+            disabled={loading || (!query.trim() && !author.trim())}
+          >
+            {loading ? "Поиск…" : "🔍 Найти"}
+          </button>
+        </form>
+      )}
+
+      {tab === "search" && (
+        <div className="filters">
+          <label className="filter">
+            <span>Источник:</span>
+            <select value={source} onChange={(e) => setSource(e.target.value)}>
+              <option value="openalex">OpenAlex</option>
+              <option value="crossref">Crossref</option>
+            </select>
+          </label>
+          {source === "openalex" && (
+            <label className="filter">
+              <span>Сортировка:</span>
+              <select value={sort} onChange={(e) => setSort(e.target.value)}>
+                <option value="relevance">По релевантности</option>
+                <option value="citations">По цитированиям ↓</option>
+                <option value="date_desc">Сначала новые</option>
+                <option value="date_asc">Сначала старые</option>
+                <option value="language_asc">По языку (A-Z)</option>
+              </select>
+            </label>
+          )}
+          <label className="filter">
+            <span>Язык:</span>
+            <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+              <option value="all">Все языки</option>
+              <option value="en">English</option>
+              <option value="ru">Русский</option>
+              <option value="de">Deutsch</option>
+              <option value="fr">Français</option>
+              <option value="es">Español</option>
+              <option value="zh">中文</option>
+              <option value="ja">日本語</option>
+            </select>
+          </label>
+          <label className="filter">
+            <span>Год от:</span>
+            <input
+              type="number" className="year-input"
+              value={fromYear} onChange={(e) => setFromYear(e.target.value)}
+              placeholder="2015" min="1900" max="2030"
+            />
+          </label>
+          <label className="filter">
+            <span>до:</span>
+            <input
+              type="number" className="year-input"
+              value={toYear} onChange={(e) => setToYear(e.target.value)}
+              placeholder="2025" min="1900" max="2030"
+            />
+          </label>
+          <label className="filter">
+            <span>Перевод на:</span>
+            <select value={targetLang} onChange={(e) => setTargetLang(e.target.value)}>
+              {Object.entries(LANG_LABELS).map(([code, label]) => (
+                <option key={code} value={code}>{label}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+
+      {error && <div className="error-banner">⚠ {error}</div>}
+
+      {tab === "search" && loading && results.length === 0 && (
+        <div className="loader">
+          <div className="spinner"></div>
+          <div>Ищем в базе…</div>
+        </div>
+      )}
+
+      {tab === "search" && !loading && !hasSearched && (
+        <div className="empty">
+          <h3>Введите запрос или имя автора и нажмите «Найти»</h3>
+          <div>Или выберите пример:</div>
+          <div className="chips">
+            {examples.map((s) => (
+              <button
+                key={s} className="chip" type="button"
+                onClick={() => setQuery(s)}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab === "search" && hasSearched && !loading && !error &&
+        results.length === 0 && (
+        <div className="empty">
+          <h3>Ничего не найдено</h3>
+          <div>Попробуйте изменить формулировку запроса, автора или год</div>
+        </div>
+      )}
+
+      {sortedDisplayed.length > 0 && (
+        <>
+          <div className="results-info">
+            {tab === "search"
+              ? "Найдено: " + sortedDisplayed.length +
+                (source === "openalex" ? " · источник: OpenAlex" : " · источник: Crossref") +
+                (sort === "language_asc" ? " · сортировка по языку" : "")
+              : "Закладок: " + bookmarks.length}
+          </div>
+          <div className="results">
+            {sortedDisplayed.map((item) => (
+              <ResultCard
+                key={item.id}
+                item={item}
+                translation={translations[item.id]}
+                translating={translatingIds.has(item.id)}
+                onTranslate={() => translateItem(item)}
+                onDetails={() => setSelected(item)}
+                bookmarked={bookmarkIds.has(item.id)}
+                onToggleBookmark={() => toggleBookmark(item)}
+              />
+            ))}
+          </div>
+        </>
+      )}
+
+      {tab === "bookmarks" && bookmarks.length === 0 && (
+        <div className="empty">
+          <h3>Закладок пока нет</h3>
+          <div>Нажмите ☆ на карточке, чтобы сохранить статью</div>
+        </div>
+      )}
+
+      {selected && (
+        <DetailsModal
+          item={selected}
+          translation={translations[selected.id]}
+          translating={translatingIds.has(selected.id)}
+          onTranslate={() => translateItem(selected)}
+          onClose={() => setSelected(null)}
+          bookmarked={bookmarkIds.has(selected.id)}
+          onToggleBookmark={() => toggleBookmark(selected)}
+        />
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
