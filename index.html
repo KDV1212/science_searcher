@@ -4,25 +4,24 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Научная литература · поиск и перевод</title>
-<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-<script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
+<!-- Локальные библиотеки из www/vendor/ (для полной автономности офлайн) -->
+<script src="vendor/react.min.js"></script>
+<script src="vendor/react-dom.min.js"></script>
+<script src="vendor/babel.min.js"></script>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; background: #0d1117; color: #e6edf3;
          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  .app { max-width: 1100px; margin: 0 auto; padding: 16px 16px 48px; }
+  .app { max-width: 1100px; margin: 0 auto; padding: 16px 16px 20px; }
   .header { display: flex; justify-content: space-between; align-items: flex-start;
             gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
   h1 { margin: 0; font-size: 22px; }
   .h1sub { color: #8b949e; font-weight: 400; font-size: 14px; }
   .subtitle { color: #8b949e; font-size: 12px; margin-top: 2px; }
   .header-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .author-credit { position: fixed; bottom: 8px; right: 12px; font-size: 10px;
-                   color: #8b949e; background: rgba(22, 27, 34, 0.92);
-                   border: 1px solid #30363d; border-radius: 12px;
-                   padding: 3px 10px; white-space: nowrap; z-index: 50;
-                   pointer-events: none; }
+  .author-credit { margin-top: 28px; padding: 12px 4px 4px;
+                   border-top: 1px solid #21262d; text-align: center;
+                   font-size: 11px; color: #6e7681; line-height: 1.4; }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
   .tab { background: #21262d; border: 1px solid #30363d; color: #8b949e;
          padding: 6px 14px; border-radius: 16px; font-size: 13px; cursor: pointer; }
@@ -92,10 +91,12 @@
   .author-list { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 4px; }
   .author-item { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: #8b949e; }
   .author-flags { display: inline-flex; align-items: center; gap: 2px; margin-left: 2px; }
-  .flag-img { width: 16px; height: 11px; object-fit: cover; border-radius: 2px;
-              border: 1px solid rgba(255,255,255,0.18); vertical-align: middle; display: inline-block; }
-  .flag-code { font-size: 10px; background: #21262d; border: 1px solid #30363d;
-               border-radius: 3px; padding: 0 3px; color: #c9d1d9; }
+  .flag-svg { width: 16px; height: 11px; border-radius: 2px;
+              border: 1px solid rgba(255,255,255,0.22); vertical-align: middle;
+              display: inline-block; flex-shrink: 0; }
+  .flag-code { font-size: 10px; line-height: 1.2; background: #21262d; border: 1px solid #30363d;
+               border-radius: 3px; padding: 1px 4px; color: #c9d1d9;
+               display: inline-block; vertical-align: middle; font-weight: 600; letter-spacing: 0.3px; }
   .pagination { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
                 justify-content: center; margin-top: 18px; padding: 12px;
                 background: #161b22; border: 1px solid #30363d; border-radius: 8px; }
@@ -149,19 +150,15 @@
                  margin: 0 auto; background: #0d1117; border: 1px solid #30363d;
                  border-radius: 8px; image-rendering: pixelated; }
   .game-hint { color: #6e7681; font-size: 12px; margin-top: 10px; }
-  .game-stats { display: flex; justify-content: center; gap: 18px; margin-top: 10px;
-                font-size: 13px; color: #c9d1d9; }
 </style>
 </head>
 <body>
 <div id="root"></div>
 
-<!-- Резервный офлайн-экран и общий движок мини-игры (работает даже без React/CDN) -->
+<!-- Резервный офлайн-экран и движок мини-игры (работает даже без React/Babel) -->
 <script>
 (function() {
-  // === Мини-игра: пиксельный учёный и учебники ===
-  window.createScientistGame = function(canvas, options) {
-    options = options || {};
+  window.createScientistGame = function(canvas) {
     var ctx = canvas.getContext("2d");
     var W = canvas.width;
     var H = canvas.height;
@@ -170,13 +167,13 @@
     var highScore = 0;
     try { highScore = parseInt(localStorage.getItem(HS_KEY) || "0", 10) || 0; } catch (e) {}
 
-    var state = "ready"; // ready | running | over
+    var state = "ready";
     var score = 0;
     var speed = 5;
     var frame = 0;
     var player = { x: 56, y: GROUND_Y, w: 26, h: 40, vy: 0, jumping: false };
     var obstacles = [];
-    var spawnTimer = 0;
+    var spawnTimer = 40;
     var rafId = null;
     var running = false;
 
@@ -213,7 +210,6 @@
     function spawnObstacle() {
       var isFlying = Math.random() < 0.32 && score > 120;
       if (isFlying) {
-        // Летящий учебник (замена птицы): высоко (можно не прыгать) или низко (надо перепрыгнуть)
         var high = Math.random() < 0.55;
         obstacles.push({
           type: "fly_book",
@@ -224,7 +220,6 @@
           flap: 0
         });
       } else {
-        // Наземный учебник / стопка учебников
         var stacks = Math.random() < 0.35 ? 2 : 1;
         obstacles.push({
           type: "ground_book",
@@ -238,10 +233,8 @@
     }
 
     function drawScientist(px, py, isJumping) {
-      // Координаты: px, py — левый нижний угол персонажа
       var x = Math.round(px);
       var y = Math.round(py);
-      // Ноги
       ctx.fillStyle = "#2d3a4a";
       if (isJumping) {
         ctx.fillRect(x + 4, y - 10, 6, 10);
@@ -251,35 +244,27 @@
         ctx.fillRect(x + 4 + legShift, y - 10, 6, 10);
         ctx.fillRect(x + 15 - legShift, y - 10, 6, 10);
       }
-      // Обувь
       ctx.fillStyle = "#111827";
       ctx.fillRect(x + 2, y - 3, 9, 3);
       ctx.fillRect(x + 14, y - 3, 9, 3);
-      // Белый халат (тело)
       ctx.fillStyle = "#e6edf3";
       ctx.fillRect(x + 3, y - 28, 20, 19);
-      // Тень/борта халата
       ctx.fillStyle = "#c9d1d9";
       ctx.fillRect(x + 3, y - 28, 3, 19);
       ctx.fillRect(x + 20, y - 28, 3, 19);
-      // Карман и ручка
       ctx.fillStyle = "#58a6ff";
       ctx.fillRect(x + 14, y - 22, 4, 2);
-      // Голова (кожа)
       ctx.fillStyle = "#f0c8a0";
       ctx.fillRect(x + 7, y - 42, 15, 14);
-      // Волосы
       ctx.fillStyle = "#4a3728";
       ctx.fillRect(x + 6, y - 43, 17, 4);
       ctx.fillRect(x + 6, y - 40, 3, 6);
-      // Очки (пиксельные)
       ctx.fillStyle = "#111827";
       ctx.fillRect(x + 9, y - 36, 5, 4);
       ctx.fillRect(x + 16, y - 36, 5, 4);
       ctx.fillStyle = "#a5d8ff";
       ctx.fillRect(x + 10, y - 35, 3, 2);
       ctx.fillRect(x + 17, y - 35, 3, 2);
-      // Перемычка очков
       ctx.fillStyle = "#111827";
       ctx.fillRect(x + 14, y - 35, 2, 1);
     }
@@ -291,12 +276,10 @@
       var h = o.h;
       var colors = ["#8b2635", "#1f6feb", "#2ea043", "#d29922"];
       if (o.stacks === 2) {
-        // Нижний учебник
         ctx.fillStyle = colors[(Math.floor(o.x / 20) + 1) % colors.length];
         ctx.fillRect(x + 2, y + h - 15, w - 4, 13);
         ctx.fillStyle = "#e6edf3";
         ctx.fillRect(x + 3, y + h - 6, w - 6, 4);
-        // Верхний учебник
         ctx.fillStyle = colors[Math.floor(o.x / 20) % colors.length];
         ctx.fillRect(x, y, w, 14);
         ctx.fillStyle = "#e6edf3";
@@ -316,7 +299,6 @@
       var y = Math.round(o.y);
       var w = o.w;
       var h = o.h;
-      // Крылышки-страницы, машут
       var wingUp = Math.floor(o.flap / 6) % 2 === 0;
       ctx.fillStyle = "#c9d1d9";
       if (wingUp) {
@@ -326,7 +308,6 @@
         ctx.fillRect(x - 4, y + h - 2, 12, 5);
         ctx.fillRect(x + w - 8, y + h - 2, 12, 5);
       }
-      // Сам учебник
       ctx.fillStyle = "#d29922";
       ctx.fillRect(x, y, w, h);
       ctx.fillStyle = "#e6edf3";
@@ -350,7 +331,6 @@
         score += 0.25;
         if (score > 100) speed = Math.min(11, 5 + (score - 100) * 0.003);
 
-        // Физика прыжка
         if (player.jumping) {
           player.vy += 0.62;
           player.y += player.vy;
@@ -361,19 +341,16 @@
           }
         }
 
-        // Спавн
         spawnTimer--;
         if (spawnTimer <= 0) {
           spawnObstacle();
           spawnTimer = Math.max(28, Math.floor(55 - speed * 2 + Math.random() * 25));
         }
 
-        // Движение препятствий
         for (var i = obstacles.length - 1; i >= 0; i--) {
           var o = obstacles[i];
           o.x -= speed;
           if (o.type === "fly_book") o.flap++;
-          // Проверка столкновения: персонаж как прямоугольник [x, y-h, w, h]
           var pBox = { x: player.x, y: player.y, w: player.w, h: player.h };
           var oBox = { x: o.x, y: o.y + o.h, w: o.w, h: o.h };
           if (collides(pBox, oBox)) {
@@ -392,16 +369,12 @@
     function draw() {
       ctx.fillStyle = "#0d1117";
       ctx.fillRect(0, 0, W, H);
-
-      // Звёзды/точки на фоне
       ctx.fillStyle = "#161b22";
       for (var s = 0; s < 12; s++) {
         var sx = (s * 73 - Math.floor(score * 0.2)) % W;
         if (sx < 0) sx += W;
         ctx.fillRect(sx, 24 + (s * 13) % 60, 2, 2);
       }
-
-      // Земля
       ctx.fillStyle = "#30363d";
       ctx.fillRect(0, GROUND_Y, W, 2);
       ctx.fillStyle = "#21262d";
@@ -410,17 +383,12 @@
         if (gx < 0) gx += W;
         ctx.fillRect(gx, GROUND_Y + 6, 8, 2);
       }
-
-      // Препятствия
       for (var i = 0; i < obstacles.length; i++) {
         if (obstacles[i].type === "ground_book") drawGroundBook(obstacles[i]);
         else drawFlyingBook(obstacles[i]);
       }
-
-      // Учёный
       drawScientist(player.x, player.y, player.jumping);
 
-      // Счёт
       ctx.fillStyle = "#8b949e";
       ctx.font = "13px monospace";
       ctx.textAlign = "right";
@@ -496,7 +464,6 @@
     };
   };
 
-  // Если React не загрузился (например, офлайн при первом запуске) — рисуем офлайн-экран с игрой на чистом JS
   window.addEventListener("load", function() {
     setTimeout(function() {
       if (!window.React || !window.ReactDOM || !window.Babel) {
@@ -782,8 +749,6 @@ function normalizeCrossref(w) {
 
 async function searchOpenAlex(query, opts) {
   const page = Math.max(1, Math.min(MAX_PAGES, opts.page || 1));
-  // Запрашиваем по 100 записей на API-страницу и делим на 2 страницы по 50,
-  // чтобы клиентская фильтрация по гражданству авторов не опустошала страницы
   const apiPage = Math.ceil(page / 2);
   const params = new URLSearchParams({
     search: query,
@@ -883,27 +848,289 @@ async function searchCrossref(query, opts) {
 }
 
 /* ============================================================
-   КОМПОНЕНТЫ
+   ВСТРОЕННЫЕ ФЛАГИ (inline SVG, работают на Android/Windows/офлайн)
    ============================================================ */
+function renderFlagSvg(cc) {
+  const c = cc.toUpperCase();
+  const horizontal = (colors) => {
+    const h = 11 / colors.length;
+    return colors.map((col, i) =>
+      <rect key={i} x="0" y={i * h} width="16" height={h + 0.2} fill={col} />
+    );
+  };
+  const vertical = (colors) => {
+    const w = 16 / colors.length;
+    return colors.map((col, i) =>
+      <rect key={i} x={i * w} y="0" width={w + 0.2} height="11" fill={col} />
+    );
+  };
+
+  switch (c) {
+    case "RU":
+      return horizontal(["#ffffff", "#0039a6", "#d52b1e"]);
+    case "US":
+      return (
+        <>
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+            <rect key={i} x="0" y={i * (11 / 7)} width="16" height={11 / 7 + 0.1}
+                  fill={i % 2 === 0 ? "#b22234" : "#ffffff"} />
+          ))}
+          <rect x="0" y="0" width="7" height="6" fill="#3c3b6e" />
+        </>
+      );
+    case "GB":
+      return (
+        <>
+          <rect width="16" height="11" fill="#012169" />
+          <path d="M0 0 L16 11 M16 0 L0 11" stroke="#ffffff" strokeWidth="2.2" />
+          <path d="M0 0 L16 11 M16 0 L0 11" stroke="#c8102e" strokeWidth="1.1" />
+          <rect x="6.8" y="0" width="2.4" height="11" fill="#ffffff" />
+          <rect x="0" y="4.3" width="16" height="2.4" fill="#ffffff" />
+          <rect x="7.4" y="0" width="1.2" height="11" fill="#c8102e" />
+          <rect x="0" y="4.9" width="16" height="1.2" fill="#c8102e" />
+        </>
+      );
+    case "DE":
+      return horizontal(["#000000", "#dd0000", "#ffce00"]);
+    case "FR":
+      return vertical(["#0055a4", "#ffffff", "#ef4135"]);
+    case "IT":
+      return vertical(["#009246", "#ffffff", "#ce2b37"]);
+    case "ES":
+      return horizontal(["#aa151b", "#f1bf00", "#aa151b"]);
+    case "CN":
+      return (
+        <>
+          <rect width="16" height="11" fill="#de2910" />
+          <circle cx="4" cy="3.5" r="1.6" fill="#ffde00" />
+          <circle cx="7.2" cy="1.8" r="0.6" fill="#ffde00" />
+          <circle cx="8.2" cy="3.6" r="0.6" fill="#ffde00" />
+        </>
+      );
+    case "JP":
+      return (
+        <>
+          <rect width="16" height="11" fill="#ffffff" />
+          <circle cx="8" cy="5.5" r="3.2" fill="#bc002d" />
+        </>
+      );
+    case "CA":
+      return (
+        <>
+          <rect width="16" height="11" fill="#ffffff" />
+          <rect x="0" y="0" width="4" height="11" fill="#d80621" />
+          <rect x="12" y="0" width="4" height="11" fill="#d80621" />
+          <path d="M8 2 L9.2 4.5 L10.5 4 L9.6 6.2 L11 7.2 L8.8 7.6 L8.4 9.2 L8 8 L7.6 9.2 L7.2 7.6 L5 7.2 L6.4 6.2 L5.5 4 L6.8 4.5 Z" fill="#d80621" />
+        </>
+      );
+    case "AU":
+      return (
+        <>
+          <rect width="16" height="11" fill="#012169" />
+          <rect x="0" y="0" width="7" height="5.5" fill="#012169" />
+          <path d="M0 0 L7 5.5 M7 0 L0 5.5" stroke="#ffffff" strokeWidth="1.4" />
+          <circle cx="12" cy="5.5" r="1" fill="#ffffff" />
+          <circle cx="9" cy="2.5" r="0.7" fill="#ffffff" />
+          <circle cx="13.5" cy="8.5" r="0.7" fill="#ffffff" />
+        </>
+      );
+    case "UA":
+      return horizontal(["#0057b7", "#ffd700"]);
+    case "BY":
+      return (
+        <>
+          <rect width="16" height="11" fill="#c8313e" />
+          <rect x="0" y="7.5" width="16" height="3.5" fill="#4aa657" />
+          <rect x="0" y="0" width="2.2" height="11" fill="#ffffff" />
+          <rect x="0.4" y="1.5" width="1.4" height="1.5" fill="#c8313e" />
+          <rect x="0.4" y="5" width="1.4" height="1.5" fill="#c8313e" />
+          <rect x="0.4" y="8.5" width="1.4" height="1.5" fill="#c8313e" />
+        </>
+      );
+    case "KZ":
+      return (
+        <>
+          <rect width="16" height="11" fill="#00afca" />
+          <circle cx="8" cy="5.5" r="2.1" fill="#fec50c" />
+        </>
+      );
+    case "KR":
+      return (
+        <>
+          <rect width="16" height="11" fill="#ffffff" />
+          <circle cx="8" cy="5.5" r="2.6" fill="#cd2e3a" />
+          <path d="M8 5.5 A2.6 2.6 0 0 1 13.2 5.5 A2.6 2.6 0 0 1 8 5.5" fill="#0047a0" />
+        </>
+      );
+    case "IN":
+      return (
+        <>
+          <rect width="16" height="3.67" fill="#ff9933" />
+          <rect y="3.67" width="16" height="3.67" fill="#ffffff" />
+          <rect y="7.34" width="16" height="3.66" fill="#138808" />
+          <circle cx="8" cy="5.5" r="1.2" fill="none" stroke="#000080" strokeWidth="0.6" />
+        </>
+      );
+    case "BR":
+      return (
+        <>
+          <rect width="16" height="11" fill="#009c3b" />
+          <polygon points="8,1.5 14.5,5.5 8,9.5 1.5,5.5" fill="#ffdf00" />
+          <circle cx="8" cy="5.5" r="2.2" fill="#002776" />
+        </>
+      );
+    case "HK":
+      return (
+        <>
+          <rect width="16" height="11" fill="#de2910" />
+          <circle cx="8" cy="5.5" r="2.2" fill="#ffffff" />
+        </>
+      );
+    case "TW":
+      return (
+        <>
+          <rect width="16" height="11" fill="#fe0000" />
+          <rect x="0" y="0" width="8" height="5.5" fill="#000095" />
+          <circle cx="4" cy="2.8" r="1.4" fill="#ffffff" />
+        </>
+      );
+    case "NL":
+      return horizontal(["#ae1c28", "#ffffff", "#21468b"]);
+    case "PL":
+      return horizontal(["#ffffff", "#dc143c"]);
+    case "TR":
+      return (
+        <>
+          <rect width="16" height="11" fill="#e30a17" />
+          <circle cx="6.5" cy="5.5" r="2.6" fill="#ffffff" />
+          <circle cx="7.3" cy="5.5" r="2.1" fill="#e30a17" />
+          <circle cx="9.8" cy="5.5" r="0.7" fill="#ffffff" />
+        </>
+      );
+    case "SE":
+      return (
+        <>
+          <rect width="16" height="11" fill="#006aa7" />
+          <rect x="5" y="0" width="2.2" height="11" fill="#fecc00" />
+          <rect x="0" y="4.4" width="16" height="2.2" fill="#fecc00" />
+        </>
+      );
+    case "CH":
+      return (
+        <>
+          <rect width="16" height="11" fill="#d52b1e" />
+          <rect x="7" y="2.5" width="2" height="6" fill="#ffffff" />
+          <rect x="5" y="4.5" width="6" height="2" fill="#ffffff" />
+        </>
+      );
+    case "AT":
+      return horizontal(["#ed2939", "#ffffff", "#ed2939"]);
+    case "BE":
+      return vertical(["#000000", "#fdda24", "#ef3340"]);
+    case "CZ":
+      return (
+        <>
+          <rect width="16" height="5.5" fill="#ffffff" />
+          <rect y="5.5" width="16" height="5.5" fill="#d7141a" />
+          <polygon points="0,0 7,5.5 0,11" fill="#11457e" />
+        </>
+      );
+    case "FI":
+      return (
+        <>
+          <rect width="16" height="11" fill="#ffffff" />
+          <rect x="4.5" y="0" width="2.4" height="11" fill="#003580" />
+          <rect x="0" y="4.3" width="16" height="2.4" fill="#003580" />
+        </>
+      );
+    case "NO":
+      return (
+        <>
+          <rect width="16" height="11" fill="#ba0c2f" />
+          <rect x="4" y="0" width="3" height="11" fill="#ffffff" />
+          <rect x="0" y="4" width="16" height="3" fill="#ffffff" />
+          <rect x="5" y="0" width="1" height="11" fill="#00205b" />
+          <rect x="0" y="5" width="16" height="1" fill="#00205b" />
+        </>
+      );
+    case "DK":
+      return (
+        <>
+          <rect width="16" height="11" fill="#c60c30" />
+          <rect x="4.5" y="0" width="2.2" height="11" fill="#ffffff" />
+          <rect x="0" y="4.4" width="16" height="2.2" fill="#ffffff" />
+        </>
+      );
+    case "PT":
+      return (
+        <>
+          <rect width="6" height="11" fill="#006600" />
+          <rect x="6" width="10" height="11" fill="#ff0000" />
+          <circle cx="6" cy="5.5" r="1.6" fill="#ffff00" />
+        </>
+      );
+    case "GR":
+      return (
+        <>
+          {[0, 1, 2, 3, 4].map((i) => (
+            <rect key={i} x="0" y={i * 2.2} width="16" height="1.1" fill={i % 2 === 0 ? "#0d5eaf" : "#ffffff"} />
+          ))}
+          <rect x="0" y="0" width="5" height="5.5" fill="#0d5eaf" />
+          <rect x="2" y="0" width="1" height="5.5" fill="#ffffff" />
+          <rect x="0" y="2.2" width="5" height="1" fill="#ffffff" />
+        </>
+      );
+    case "IL":
+      return (
+        <>
+          <rect width="16" height="11" fill="#ffffff" />
+          <rect y="1.2" width="16" height="1.3" fill="#0038b8" />
+          <rect y="8.5" width="16" height="1.3" fill="#0038b8" />
+          <circle cx="8" cy="5.5" r="1.2" fill="none" stroke="#0038b8" strokeWidth="0.6" />
+        </>
+      );
+    case "IR":
+      return horizontal(["#239f40", "#ffffff", "#da0000"]);
+    case "KZ": // duplicate guard not needed, handled above
+      return horizontal(["#00afca", "#fec50c"]);
+    default:
+      return null;
+  }
+}
 
 function FlagIcon({ code }) {
-  const [failed, setFailed] = useState(false);
   const cc = String(code || "").toUpperCase();
   if (cc.length !== 2) return null;
-  if (failed) {
-    return <span className="flag-code" title={cc}>{cc}</span>;
+
+  const svg = renderFlagSvg(cc);
+  if (svg) {
+    return (
+      <svg className="flag-svg" viewBox="0 0 16 11" role="img" aria-label={cc}>
+        {svg}
+      </svg>
+    );
   }
+
+  // Для редких стран — компактный цветной бейдж с кодом страны
+  const hue = (cc.charCodeAt(0) * 37 + cc.charCodeAt(1) * 17) % 360;
   return (
-    <img
-      className="flag-img"
-      src={`https://flagcdn.com/w20/${cc.toLowerCase()}.png`}
-      alt={cc}
+    <span
+      className="flag-code"
       title={cc}
-      loading="lazy"
-      onError={() => setFailed(true)}
-    />
+      style={{
+        borderColor: `hsl(${hue}, 45%, 45%)`,
+        backgroundColor: `hsl(${hue}, 35%, 22%)`,
+        color: "#e6edf3",
+      }}
+    >
+      {cc}
+    </span>
   );
 }
+
+/* ============================================================
+   КОМПОНЕНТЫ
+   ============================================================ */
 
 function AuthorList({ authorsDetails, authors, limit = 6 }) {
   const details = authorsDetails && authorsDetails.length > 0
@@ -995,7 +1222,7 @@ function OnboardingScreen({ onClose }) {
   );
 }
 
-function OfflineScreen({ isOnline }) {
+function OfflineScreen() {
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -1457,7 +1684,7 @@ function App() {
   }
 
   if (!isOnline) {
-    return <OfflineScreen isOnline={isOnline} />;
+    return <OfflineScreen />;
   }
 
   const bookmarkIds = new Set(bookmarks.map((b) => b.id));
