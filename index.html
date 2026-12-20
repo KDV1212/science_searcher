@@ -11,12 +11,13 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: #0d1117; color: #e6edf3;
          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  .app { max-width: 1100px; margin: 0 auto; padding: 16px 16px 44px; }
+  .app { max-width: 1100px; margin: 0 auto; padding: 16px 16px 48px; }
   .header { display: flex; justify-content: space-between; align-items: flex-start;
             gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
   h1 { margin: 0; font-size: 22px; }
   .h1sub { color: #8b949e; font-weight: 400; font-size: 14px; }
   .subtitle { color: #8b949e; font-size: 12px; margin-top: 2px; }
+  .header-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .author-credit { position: fixed; bottom: 8px; right: 12px; font-size: 10px;
                    color: #8b949e; background: rgba(22, 27, 34, 0.92);
                    border: 1px solid #30363d; border-radius: 12px;
@@ -95,6 +96,12 @@
               border: 1px solid rgba(255,255,255,0.18); vertical-align: middle; display: inline-block; }
   .flag-code { font-size: 10px; background: #21262d; border: 1px solid #30363d;
                border-radius: 3px; padding: 0 3px; color: #c9d1d9; }
+  .pagination { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+                justify-content: center; margin-top: 18px; padding: 12px;
+                background: #161b22; border: 1px solid #30363d; border-radius: 8px; }
+  .pagination-info { font-size: 13px; color: #8b949e; }
+  .pagination input { width: 64px; background: #0d1117; border: 1px solid #30363d;
+                      color: #e6edf3; padding: 5px 8px; border-radius: 6px; font-size: 13px; text-align: center; }
   .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.85);
               display: flex; align-items: center; justify-content: center;
               padding: 16px; z-index: 100; overflow-y: auto; }
@@ -117,14 +124,408 @@
   .modal-abstract.muted { color: #6e7681; font-style: italic; }
   .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px;
                    padding-top: 16px; border-top: 1px solid #30363d; }
+
+  /* Онбординг */
+  .onboard-bg { position: fixed; inset: 0; background: rgba(5, 8, 12, 0.94);
+                display: flex; align-items: center; justify-content: center;
+                padding: 16px; z-index: 200; overflow-y: auto; }
+  .onboard-card { background: #161b22; border: 1px solid #30363d; border-radius: 16px;
+                  max-width: 560px; width: 100%; padding: 24px; }
+  .onboard-card h2 { margin: 0 0 6px; font-size: 22px; }
+  .onboard-sub { color: #8b949e; font-size: 13px; margin-bottom: 18px; }
+  .onboard-feature { display: flex; gap: 12px; align-items: flex-start;
+                     padding: 10px 0; border-top: 1px solid #21262d; }
+  .onboard-icon { font-size: 22px; line-height: 1; width: 28px; text-align: center; flex-shrink: 0; }
+  .onboard-title { font-weight: 600; font-size: 14px; color: #e6edf3; }
+  .onboard-desc { font-size: 12px; color: #8b949e; line-height: 1.45; margin-top: 2px; }
+  .onboard-footer { margin-top: 20px; display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* Офлайн и игра */
+  .offline-wrap { background: #161b22; border: 1px solid #30363d; border-radius: 12px;
+                  padding: 20px; max-width: 780px; margin: 20px auto; text-align: center; }
+  .offline-wrap h2 { margin: 0 0 6px; font-size: 20px; }
+  .offline-wrap p { color: #8b949e; font-size: 13px; line-height: 1.5; margin: 6px 0 14px; }
+  .game-canvas { width: 100%; max-width: 720px; height: auto; display: block;
+                 margin: 0 auto; background: #0d1117; border: 1px solid #30363d;
+                 border-radius: 8px; image-rendering: pixelated; }
+  .game-hint { color: #6e7681; font-size: 12px; margin-top: 10px; }
+  .game-stats { display: flex; justify-content: center; gap: 18px; margin-top: 10px;
+                font-size: 13px; color: #c9d1d9; }
 </style>
 </head>
 <body>
 <div id="root"></div>
+
+<!-- Резервный офлайн-экран и общий движок мини-игры (работает даже без React/CDN) -->
+<script>
+(function() {
+  // === Мини-игра: пиксельный учёный и учебники ===
+  window.createScientistGame = function(canvas, options) {
+    options = options || {};
+    var ctx = canvas.getContext("2d");
+    var W = canvas.width;
+    var H = canvas.height;
+    var GROUND_Y = H - 34;
+    var HS_KEY = "sci_lit_game_hs";
+    var highScore = 0;
+    try { highScore = parseInt(localStorage.getItem(HS_KEY) || "0", 10) || 0; } catch (e) {}
+
+    var state = "ready"; // ready | running | over
+    var score = 0;
+    var speed = 5;
+    var frame = 0;
+    var player = { x: 56, y: GROUND_Y, w: 26, h: 40, vy: 0, jumping: false };
+    var obstacles = [];
+    var spawnTimer = 0;
+    var rafId = null;
+    var running = false;
+
+    function reset() {
+      state = "ready";
+      score = 0;
+      speed = 5;
+      frame = 0;
+      player.y = GROUND_Y;
+      player.vy = 0;
+      player.jumping = false;
+      obstacles = [];
+      spawnTimer = 40;
+    }
+
+    function start() {
+      if (state === "ready" || state === "over") {
+        reset();
+        state = "running";
+      }
+    }
+
+    function jump() {
+      if (state === "ready" || state === "over") {
+        start();
+        return;
+      }
+      if (!player.jumping) {
+        player.vy = -11.2;
+        player.jumping = true;
+      }
+    }
+
+    function spawnObstacle() {
+      var isFlying = Math.random() < 0.32 && score > 120;
+      if (isFlying) {
+        // Летящий учебник (замена птицы): высоко (можно не прыгать) или низко (надо перепрыгнуть)
+        var high = Math.random() < 0.55;
+        obstacles.push({
+          type: "fly_book",
+          x: W + 20,
+          y: high ? 78 : GROUND_Y - 52,
+          w: 32,
+          h: 18,
+          flap: 0
+        });
+      } else {
+        // Наземный учебник / стопка учебников
+        var stacks = Math.random() < 0.35 ? 2 : 1;
+        obstacles.push({
+          type: "ground_book",
+          x: W + 20,
+          y: GROUND_Y - stacks * 15,
+          w: 24 + (stacks === 2 ? 4 : 0),
+          h: stacks * 15,
+          stacks: stacks
+        });
+      }
+    }
+
+    function drawScientist(px, py, isJumping) {
+      // Координаты: px, py — левый нижний угол персонажа
+      var x = Math.round(px);
+      var y = Math.round(py);
+      // Ноги
+      ctx.fillStyle = "#2d3a4a";
+      if (isJumping) {
+        ctx.fillRect(x + 4, y - 10, 6, 10);
+        ctx.fillRect(x + 15, y - 8, 6, 8);
+      } else {
+        var legShift = Math.floor(frame / 5) % 2 === 0 ? 0 : 3;
+        ctx.fillRect(x + 4 + legShift, y - 10, 6, 10);
+        ctx.fillRect(x + 15 - legShift, y - 10, 6, 10);
+      }
+      // Обувь
+      ctx.fillStyle = "#111827";
+      ctx.fillRect(x + 2, y - 3, 9, 3);
+      ctx.fillRect(x + 14, y - 3, 9, 3);
+      // Белый халат (тело)
+      ctx.fillStyle = "#e6edf3";
+      ctx.fillRect(x + 3, y - 28, 20, 19);
+      // Тень/борта халата
+      ctx.fillStyle = "#c9d1d9";
+      ctx.fillRect(x + 3, y - 28, 3, 19);
+      ctx.fillRect(x + 20, y - 28, 3, 19);
+      // Карман и ручка
+      ctx.fillStyle = "#58a6ff";
+      ctx.fillRect(x + 14, y - 22, 4, 2);
+      // Голова (кожа)
+      ctx.fillStyle = "#f0c8a0";
+      ctx.fillRect(x + 7, y - 42, 15, 14);
+      // Волосы
+      ctx.fillStyle = "#4a3728";
+      ctx.fillRect(x + 6, y - 43, 17, 4);
+      ctx.fillRect(x + 6, y - 40, 3, 6);
+      // Очки (пиксельные)
+      ctx.fillStyle = "#111827";
+      ctx.fillRect(x + 9, y - 36, 5, 4);
+      ctx.fillRect(x + 16, y - 36, 5, 4);
+      ctx.fillStyle = "#a5d8ff";
+      ctx.fillRect(x + 10, y - 35, 3, 2);
+      ctx.fillRect(x + 17, y - 35, 3, 2);
+      // Перемычка очков
+      ctx.fillStyle = "#111827";
+      ctx.fillRect(x + 14, y - 35, 2, 1);
+    }
+
+    function drawGroundBook(o) {
+      var x = Math.round(o.x);
+      var y = Math.round(o.y);
+      var w = o.w;
+      var h = o.h;
+      var colors = ["#8b2635", "#1f6feb", "#2ea043", "#d29922"];
+      if (o.stacks === 2) {
+        // Нижний учебник
+        ctx.fillStyle = colors[(Math.floor(o.x / 20) + 1) % colors.length];
+        ctx.fillRect(x + 2, y + h - 15, w - 4, 13);
+        ctx.fillStyle = "#e6edf3";
+        ctx.fillRect(x + 3, y + h - 6, w - 6, 4);
+        // Верхний учебник
+        ctx.fillStyle = colors[Math.floor(o.x / 20) % colors.length];
+        ctx.fillRect(x, y, w, 14);
+        ctx.fillStyle = "#e6edf3";
+        ctx.fillRect(x + 2, y + 9, w - 4, 4);
+      } else {
+        ctx.fillStyle = colors[Math.floor(o.x / 20) % colors.length];
+        ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = "#e6edf3";
+        ctx.fillRect(x + 2, y + h - 5, w - 4, 4);
+        ctx.fillStyle = "rgba(0,0,0,0.25)";
+        ctx.fillRect(x, y, 3, h);
+      }
+    }
+
+    function drawFlyingBook(o) {
+      var x = Math.round(o.x);
+      var y = Math.round(o.y);
+      var w = o.w;
+      var h = o.h;
+      // Крылышки-страницы, машут
+      var wingUp = Math.floor(o.flap / 6) % 2 === 0;
+      ctx.fillStyle = "#c9d1d9";
+      if (wingUp) {
+        ctx.fillRect(x - 4, y - 6, 12, 5);
+        ctx.fillRect(x + w - 8, y - 6, 12, 5);
+      } else {
+        ctx.fillRect(x - 4, y + h - 2, 12, 5);
+        ctx.fillRect(x + w - 8, y + h - 2, 12, 5);
+      }
+      // Сам учебник
+      ctx.fillStyle = "#d29922";
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = "#e6edf3";
+      ctx.fillRect(x + 2, y + 3, w - 4, h - 6);
+      ctx.fillStyle = "#8b2635";
+      ctx.fillRect(x, y, w, 3);
+      ctx.fillRect(x, y + h - 3, w, 3);
+    }
+
+    function collides(a, b) {
+      var pad = 3;
+      return a.x + pad < b.x + b.w - pad &&
+             a.x + a.w - pad > b.x + pad &&
+             a.y - a.h + pad < b.y &&
+             a.y - pad > b.y - b.h;
+    }
+
+    function update() {
+      frame++;
+      if (state === "running") {
+        score += 0.25;
+        if (score > 100) speed = Math.min(11, 5 + (score - 100) * 0.003);
+
+        // Физика прыжка
+        if (player.jumping) {
+          player.vy += 0.62;
+          player.y += player.vy;
+          if (player.y >= GROUND_Y) {
+            player.y = GROUND_Y;
+            player.vy = 0;
+            player.jumping = false;
+          }
+        }
+
+        // Спавн
+        spawnTimer--;
+        if (spawnTimer <= 0) {
+          spawnObstacle();
+          spawnTimer = Math.max(28, Math.floor(55 - speed * 2 + Math.random() * 25));
+        }
+
+        // Движение препятствий
+        for (var i = obstacles.length - 1; i >= 0; i--) {
+          var o = obstacles[i];
+          o.x -= speed;
+          if (o.type === "fly_book") o.flap++;
+          // Проверка столкновения: персонаж как прямоугольник [x, y-h, w, h]
+          var pBox = { x: player.x, y: player.y, w: player.w, h: player.h };
+          var oBox = { x: o.x, y: o.y + o.h, w: o.w, h: o.h };
+          if (collides(pBox, oBox)) {
+            state = "over";
+            var intScore = Math.floor(score);
+            if (intScore > highScore) {
+              highScore = intScore;
+              try { localStorage.setItem(HS_KEY, String(highScore)); } catch (e) {}
+            }
+          }
+          if (o.x + o.w < -20) obstacles.splice(i, 1);
+        }
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = "#0d1117";
+      ctx.fillRect(0, 0, W, H);
+
+      // Звёзды/точки на фоне
+      ctx.fillStyle = "#161b22";
+      for (var s = 0; s < 12; s++) {
+        var sx = (s * 73 - Math.floor(score * 0.2)) % W;
+        if (sx < 0) sx += W;
+        ctx.fillRect(sx, 24 + (s * 13) % 60, 2, 2);
+      }
+
+      // Земля
+      ctx.fillStyle = "#30363d";
+      ctx.fillRect(0, GROUND_Y, W, 2);
+      ctx.fillStyle = "#21262d";
+      for (var g = 0; g < W; g += 24) {
+        var gx = (g - Math.floor(score * 2)) % W;
+        if (gx < 0) gx += W;
+        ctx.fillRect(gx, GROUND_Y + 6, 8, 2);
+      }
+
+      // Препятствия
+      for (var i = 0; i < obstacles.length; i++) {
+        if (obstacles[i].type === "ground_book") drawGroundBook(obstacles[i]);
+        else drawFlyingBook(obstacles[i]);
+      }
+
+      // Учёный
+      drawScientist(player.x, player.y, player.jumping);
+
+      // Счёт
+      ctx.fillStyle = "#8b949e";
+      ctx.font = "13px monospace";
+      ctx.textAlign = "right";
+      ctx.fillText("Счёт: " + Math.floor(score), W - 14, 24);
+      ctx.fillText("Рекорд: " + highScore, W - 14, 42);
+      ctx.textAlign = "left";
+
+      if (state === "ready") {
+        ctx.fillStyle = "rgba(13,17,23,0.75)";
+        ctx.fillRect(0, H / 2 - 34, W, 68);
+        ctx.fillStyle = "#e6edf3";
+        ctx.font = "bold 15px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Нажмите Пробел / Тап, чтобы начать", W / 2, H / 2 - 4);
+        ctx.fillStyle = "#8b949e";
+        ctx.font = "12px sans-serif";
+        ctx.fillText("Прыгайте через учебники!", W / 2, H / 2 + 18);
+        ctx.textAlign = "left";
+      } else if (state === "over") {
+        ctx.fillStyle = "rgba(13,17,23,0.82)";
+        ctx.fillRect(0, H / 2 - 44, W, 88);
+        ctx.fillStyle = "#f85149";
+        ctx.font = "bold 18px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Игра окончена!", W / 2, H / 2 - 12);
+        ctx.fillStyle = "#e6edf3";
+        ctx.font = "13px sans-serif";
+        ctx.fillText("Счёт: " + Math.floor(score) + " · Рекорд: " + highScore, W / 2, H / 2 + 12);
+        ctx.fillStyle = "#58a6ff";
+        ctx.font = "12px sans-serif";
+        ctx.fillText("Нажмите, чтобы сыграть ещё", W / 2, H / 2 + 32);
+        ctx.textAlign = "left";
+      }
+    }
+
+    function loop() {
+      if (!running) return;
+      update();
+      draw();
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function onKey(e) {
+      if (e.code === "Space" || e.code === "ArrowUp" || e.key === " ") {
+        e.preventDefault();
+        jump();
+      }
+    }
+    function onPointer(e) {
+      e.preventDefault();
+      jump();
+    }
+
+    window.addEventListener("keydown", onKey, { passive: false });
+    canvas.addEventListener("mousedown", onPointer);
+    canvas.addEventListener("touchstart", onPointer, { passive: false });
+
+    reset();
+    draw();
+    running = true;
+    rafId = requestAnimationFrame(loop);
+
+    return {
+      start: start,
+      jump: jump,
+      destroy: function() {
+        running = false;
+        if (rafId) cancelAnimationFrame(rafId);
+        window.removeEventListener("keydown", onKey);
+        canvas.removeEventListener("mousedown", onPointer);
+        canvas.removeEventListener("touchstart", onPointer);
+      }
+    };
+  };
+
+  // Если React не загрузился (например, офлайн при первом запуске) — рисуем офлайн-экран с игрой на чистом JS
+  window.addEventListener("load", function() {
+    setTimeout(function() {
+      if (!window.React || !window.ReactDOM || !window.Babel) {
+        var root = document.getElementById("root");
+        if (!root) return;
+        root.innerHTML =
+          '<div class="app">' +
+            '<div class="offline-wrap">' +
+              '<h2>📡 Нет подключения к интернету</h2>' +
+              '<p>Не удалось загрузить интерфейс приложения, но вы можете сыграть в мини-игру:<br/>помогите учёному перепрыгивать учебники!</p>' +
+              '<canvas id="fallback-game" class="game-canvas" width="720" height="260"></canvas>' +
+              '<div class="game-hint">Пробел / ↑ / клик / тап — прыжок</div>' +
+            '</div>' +
+            '<div class="author-credit">Кузаков Д.В., ВСФ РГУП им. В.М. Лебедева</div>' +
+          '</div>';
+        var c = document.getElementById("fallback-game");
+        if (c && window.createScientistGame) window.createScientistGame(c);
+      }
+    }, 1800);
+  });
+})();
+</script>
+
 <script type="text/babel" data-presets="react">
-const { useState, useEffect } = React;
+const { useState, useEffect, useRef } = React;
 
 const TARGET_LANG = "ru";
+const PAGE_SIZE = 50;
+const MAX_PAGES = 100;
 
 /* ============================================================
    УТИЛИТЫ
@@ -270,9 +671,8 @@ async function translateText(text, sourceLang, targetLang) {
 }
 
 /* ============================================================
-   ПОИСК: OpenAlex и Crossref
+   ПОИСК: OpenAlex и Crossref (с пагинацией)
    ============================================================ */
-
 function extractAuthorCountries(a) {
   let countries = [];
   if (Array.isArray(a.countries) && a.countries.length > 0) {
@@ -283,7 +683,6 @@ function extractAuthorCountries(a) {
       .filter(Boolean)
       .map((c) => String(c).toUpperCase());
   }
-  // Запасной вариант: определение по строкам аффилиации
   if (countries.length === 0 && Array.isArray(a.raw_affiliation_strings)) {
     const ruRegex = /(russia|russian federation|россия|российская федерация|\bрф\b)/i;
     if (a.raw_affiliation_strings.some((s) => ruRegex.test(s || ""))) {
@@ -382,7 +781,16 @@ function normalizeCrossref(w) {
 }
 
 async function searchOpenAlex(query, opts) {
-  const params = new URLSearchParams({ search: query, "per-page": "100" });
+  const page = Math.max(1, Math.min(MAX_PAGES, opts.page || 1));
+  // Запрашиваем по 100 записей на API-страницу и делим на 2 страницы по 50,
+  // чтобы клиентская фильтрация по гражданству авторов не опустошала страницы
+  const apiPage = Math.ceil(page / 2);
+  const params = new URLSearchParams({
+    search: query,
+    "per-page": "100",
+    page: String(apiPage),
+  });
+
   const baseFilters = [];
   if (opts.fromYear) baseFilters.push("from_publication_date:" + opts.fromYear + "-01-01");
   if (opts.toYear) baseFilters.push("to_publication_date:" + opts.toYear + "-12-31");
@@ -406,12 +814,13 @@ async function searchOpenAlex(query, opts) {
   };
   params.set("sort", sortMap[opts.sort] || "relevance_score:desc");
 
-  const p = new URLSearchParams(params);
-  if (baseFilters.length) p.set("filter", baseFilters.join(","));
+  if (baseFilters.length) params.set("filter", baseFilters.join(","));
 
-  const res = await fetch("https://api.openalex.org/works?" + p.toString());
+  const res = await fetch("https://api.openalex.org/works?" + params.toString());
   if (!res.ok) throw new Error("OpenAlex HTTP " + res.status);
   const data = await res.json();
+  const rawTotal = (data.meta && data.meta.count) || 0;
+
   let items = (data.results || []).map(normalizeOpenAlex);
 
   if (opts.journalScope === "russian") {
@@ -420,11 +829,27 @@ async function searchOpenAlex(query, opts) {
     items = items.filter((it) => it.isRussian === false);
   }
 
-  return items;
+  const isOddPage = page % 2 === 1;
+  const sliced = isOddPage ? items.slice(0, PAGE_SIZE) : items.slice(PAGE_SIZE, PAGE_SIZE * 2);
+
+  let totalPages = Math.min(MAX_PAGES, Math.ceil(rawTotal / PAGE_SIZE));
+  if (rawTotal === 0) totalPages = 1;
+
+  return {
+    items: sliced,
+    totalPages,
+    totalRaw: rawTotal,
+  };
 }
 
 async function searchCrossref(query, opts) {
-  const params = new URLSearchParams({ query, rows: "50" });
+  const page = Math.max(1, Math.min(MAX_PAGES, opts.page || 1));
+  const needClientCountryFilter = opts.journalScope === "russian";
+  const rows = needClientCountryFilter ? 100 : PAGE_SIZE;
+  const apiPage = needClientCountryFilter ? Math.ceil(page / 2) : page;
+  const offset = (apiPage - 1) * rows;
+
+  const params = new URLSearchParams({ query, rows: String(rows), offset: String(offset) });
   const filters = [];
   if (opts.fromYear) filters.push("from-pub-date:" + opts.fromYear + "-01-01");
   if (opts.toYear) filters.push("until-pub-date:" + opts.toYear + "-12-31");
@@ -436,12 +861,25 @@ async function searchCrossref(query, opts) {
   const res = await fetch("https://api.crossref.org/works?" + params.toString());
   if (!res.ok) throw new Error("Crossref HTTP " + res.status);
   const data = await res.json();
-  let items = ((data.message && data.message.items) || []).map(normalizeCrossref);
+  const msg = data.message || {};
+  const totalResults = msg["total-results"] || 0;
 
-  if (opts.journalScope === "russian") {
+  let items = (msg.items || []).map(normalizeCrossref);
+
+  if (needClientCountryFilter) {
     items = items.filter((it) => it.sourceCountry === "ru");
+    const isOddPage = page % 2 === 1;
+    items = isOddPage ? items.slice(0, PAGE_SIZE) : items.slice(PAGE_SIZE, PAGE_SIZE * 2);
   }
-  return items;
+
+  let totalPages = Math.min(MAX_PAGES, Math.ceil(totalResults / PAGE_SIZE));
+  if (totalResults === 0) totalPages = 1;
+
+  return {
+    items,
+    totalPages,
+    totalRaw: totalResults,
+  };
 }
 
 /* ============================================================
@@ -493,6 +931,102 @@ function AuthorList({ authorsDetails, authors, limit = 6 }) {
       {limit && details.length > limit && (
         <span className="author-item">и др. (всего {details.length})</span>
       )}
+    </div>
+  );
+}
+
+function OnboardingScreen({ onClose }) {
+  return (
+    <div className="onboard-bg">
+      <div className="onboard-card">
+        <h2>📚 Научная литература</h2>
+        <div className="onboard-sub">
+          Поиск научных статей, перевод на русский и разделение по авторам
+        </div>
+
+        <div className="onboard-feature">
+          <div className="onboard-icon">🔍</div>
+          <div>
+            <div className="onboard-title">Поиск по OpenAlex и Crossref</div>
+            <div className="onboard-desc">
+              По ключевым словам, названию, автору, году и языку публикации.
+            </div>
+          </div>
+        </div>
+
+        <div className="onboard-feature">
+          <div className="onboard-icon">🇷🇺</div>
+          <div>
+            <div className="onboard-title">Отечественные и зарубежные авторы</div>
+            <div className="onboard-desc">
+              Публикация считается отечественной, если все её авторы имеют аффилиацию в России.
+              Рядом с фамилиями показываются флаги стран.
+            </div>
+          </div>
+        </div>
+
+        <div className="onboard-feature">
+          <div className="onboard-icon">🌐</div>
+          <div>
+            <div className="onboard-title">Перевод заголовков и аннотаций</div>
+            <div className="onboard-desc">
+              Перевод на русский по кнопке или сразу для всех заголовков.
+            </div>
+          </div>
+        </div>
+
+        <div className="onboard-feature">
+          <div className="onboard-icon">🦕</div>
+          <div>
+            <div className="onboard-title">Офлайн-игра при отсутствии сети</div>
+            <div className="onboard-desc">
+              Если пропал интернет, можно сыграть за учёного, перепрыгивающего учебники.
+            </div>
+          </div>
+        </div>
+
+        <div className="onboard-footer">
+          <button className="btn primary" onClick={onClose}>
+            Начать работу
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function OfflineScreen({ isOnline }) {
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    let game = null;
+    if (canvasRef.current && window.createScientistGame) {
+      game = window.createScientistGame(canvasRef.current);
+    }
+    return () => {
+      if (game && game.destroy) game.destroy();
+    };
+  }, []);
+
+  return (
+    <div className="app">
+      <div className="offline-wrap">
+        <h2>📡 Нет подключения к интернету</h2>
+        <p>
+          Поиск научных статей временно недоступен. Но можно сыграть в мини-игру:<br/>
+          помогите учёному перепрыгивать учебники!
+        </p>
+        <canvas
+          ref={canvasRef}
+          className="game-canvas"
+          width="720"
+          height="260"
+        ></canvas>
+        <div className="game-hint">
+          Пробел / ↑ / клик / тап — прыжок. Летающие учебники иногда можно пропустить под собой.
+        </div>
+      </div>
+      <div className="author-credit">Кузаков Д.В., ВСФ РГУП им. В.М. Лебедева</div>
     </div>
   );
 }
@@ -644,11 +1178,81 @@ function DetailsModal({
   );
 }
 
+function Pagination({ page, totalPages, onPage, disabled }) {
+  const [jumpVal, setJumpVal] = useState(String(page));
+
+  useEffect(() => {
+    setJumpVal(String(page));
+  }, [page]);
+
+  const safeTotal = Math.max(1, Math.min(MAX_PAGES, totalPages || 1));
+
+  function go(p) {
+    const np = Math.max(1, Math.min(safeTotal, p));
+    if (np !== page) onPage(np);
+  }
+
+  function handleJump(e) {
+    e.preventDefault();
+    const n = parseInt(jumpVal, 10);
+    if (!isNaN(n)) go(n);
+  }
+
+  return (
+    <div className="pagination">
+      <button
+        className="act-btn"
+        onClick={() => go(1)}
+        disabled={disabled || page <= 1}
+        title="Первая страница"
+      >«</button>
+      <button
+        className="act-btn"
+        onClick={() => go(page - 1)}
+        disabled={disabled || page <= 1}
+      >‹ Назад</button>
+
+      <span className="pagination-info">
+        Страница <b>{page}</b> из <b>{safeTotal}</b> (макс. {MAX_PAGES} × {PAGE_SIZE})
+      </span>
+
+      <button
+        className="act-btn"
+        onClick={() => go(page + 1)}
+        disabled={disabled || page >= safeTotal}
+      >Вперёд ›</button>
+      <button
+        className="act-btn"
+        onClick={() => go(safeTotal)}
+        disabled={disabled || page >= safeTotal}
+        title="Последняя страница"
+      >»</button>
+
+      <form onSubmit={handleJump} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+        <input
+          type="number"
+          min="1"
+          max={safeTotal}
+          value={jumpVal}
+          onChange={(e) => setJumpVal(e.target.value)}
+          aria-label="Номер страницы"
+        />
+        <button className="act-btn" type="submit" disabled={disabled}>Перейти</button>
+      </form>
+    </div>
+  );
+}
+
 /* ============================================================
    ГЛАВНЫЙ КОМПОНЕНТ
    ============================================================ */
-
 function App() {
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
   const [query, setQuery] = useState("");
   const [author, setAuthor] = useState("");
   const [journalScope, setJournalScope] = useState("foreign");
@@ -663,6 +1267,9 @@ function App() {
   const [error, setError] = useState(null);
   const [hasSearched, setHasSearched] = useState(false);
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+
   const [translations, setTranslations] = useState({});
   const [translatingIds, setTranslatingIds] = useState(new Set());
   const [translatingAll, setTranslatingAll] = useState(false);
@@ -675,6 +1282,8 @@ function App() {
     try {
       const raw = localStorage.getItem("sci_lit_bookmarks");
       if (raw) setBookmarks(JSON.parse(raw));
+      const onboarded = localStorage.getItem("sci_lit_onboarded_v1");
+      if (!onboarded) setShowOnboarding(true);
     } catch (e) { /* ignore */ }
   }, []);
 
@@ -684,18 +1293,37 @@ function App() {
     } catch (e) { /* ignore */ }
   }, [bookmarks]);
 
+  useEffect(() => {
+    function handleOnline() { setIsOnline(true); }
+    function handleOffline() { setIsOnline(false); }
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  function closeOnboarding() {
+    setShowOnboarding(false);
+    try { localStorage.setItem("sci_lit_onboarded_v1", "1"); } catch (e) {}
+  }
+
   async function runSearch(optsOverride = {}) {
+    if (!isOnline) return;
     const effectiveScope = optsOverride.journalScope || journalScope;
     const effectiveSource = optsOverride.source || (effectiveScope === "russian" ? "openalex" : source);
     const q = (optsOverride.query !== undefined ? optsOverride.query : query).trim();
     const auth = (optsOverride.author !== undefined ? optsOverride.author : author).trim();
+    const page = optsOverride.page !== undefined ? optsOverride.page : 1;
     if (!q && !auth) return;
 
     setLoading(true);
     setError(null);
-    setTranslations({});
+    if (optsOverride.resetTranslations !== false) setTranslations({});
     setHasSearched(true);
     setTab("search");
+    setCurrentPage(page);
 
     try {
       const opts = {
@@ -705,18 +1333,22 @@ function App() {
         author: auth,
         language,
         journalScope: effectiveScope,
+        page,
       };
-      let items;
+      let res;
       if (effectiveSource === "openalex") {
-        items = await searchOpenAlex(q || "*", opts);
+        res = await searchOpenAlex(q || "*", opts);
       } else {
-        items = await searchCrossref(q, opts);
+        res = await searchCrossref(q, opts);
       }
-      setResults(items);
+      setResults(res.items || []);
+      setTotalPages(Math.max(1, Math.min(MAX_PAGES, res.totalPages || 1)));
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       console.error(e);
       setError("Ошибка поиска: " + e.message);
       setResults([]);
+      setTotalPages(1);
     } finally {
       setLoading(false);
     }
@@ -725,15 +1357,20 @@ function App() {
   function handleSearch(e) {
     if (e) e.preventDefault();
     if (!query.trim() && !author.trim()) return;
-    runSearch();
+    runSearch({ page: 1, resetTranslations: true });
   }
 
   function changeScope(newScope) {
     setJournalScope(newScope);
     setTranslations({});
     if (hasSearched && (query.trim() || author.trim())) {
-      runSearch({ journalScope: newScope });
+      runSearch({ journalScope: newScope, page: 1, resetTranslations: true });
     }
+  }
+
+  function changePage(p) {
+    if (p === currentPage) return;
+    runSearch({ page: p, resetTranslations: false });
   }
 
   async function translateItem(item) {
@@ -776,7 +1413,7 @@ function App() {
   }
 
   async function translateAllTitles() {
-    if (translatingAll) return;
+    if (translatingAll || !isOnline) return;
     setTranslatingAll(true);
     setError(null);
     try {
@@ -819,6 +1456,10 @@ function App() {
     });
   }
 
+  if (!isOnline) {
+    return <OfflineScreen isOnline={isOnline} />;
+  }
+
   const bookmarkIds = new Set(bookmarks.map((b) => b.id));
   const displayed = tab === "bookmarks" ? bookmarks : results;
 
@@ -837,6 +1478,8 @@ function App() {
 
   return (
     <div className="app">
+      {showOnboarding && <OnboardingScreen onClose={closeOnboarding} />}
+
       <header className="header">
         <div>
           <h1>📚 Научная литература <span className="h1sub">· с переводом</span></h1>
@@ -844,19 +1487,26 @@ function App() {
             Поиск по OpenAlex и Crossref · фильтр по авторам (Россия / зарубежные) · перевод на русский
           </div>
         </div>
-        <div className="tabs">
+        <div className="header-right">
           <button
-            className={"tab" + (tab === "search" ? " active" : "")}
-            onClick={() => setTab("search")}
-          >
-            Поиск
-          </button>
-          <button
-            className={"tab" + (tab === "bookmarks" ? " active" : "")}
-            onClick={() => setTab("bookmarks")}
-          >
-            ★ Закладки ({bookmarks.length})
-          </button>
+            className="act-btn"
+            onClick={() => setShowOnboarding(true)}
+            title="Об приложении"
+          >ℹ️ О приложении</button>
+          <div className="tabs">
+            <button
+              className={"tab" + (tab === "search" ? " active" : "")}
+              onClick={() => setTab("search")}
+            >
+              Поиск
+            </button>
+            <button
+              className={"tab" + (tab === "bookmarks" ? " active" : "")}
+              onClick={() => setTab("bookmarks")}
+            >
+              ★ Закладки ({bookmarks.length})
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1000,7 +1650,8 @@ function App() {
           <div className="results-bar">
             <div className="results-info">
               {tab === "search"
-                ? "Найдено: " + sortedDisplayed.length +
+                ? "Найдено на странице: " + sortedDisplayed.length +
+                  " · стр. " + currentPage + " из " + totalPages +
                   (source === "openalex" ? " · источник: OpenAlex" : " · источник: Crossref") +
                   (journalScope === "russian" ? " · 🇷🇺 российские авторы" : " · 🌍 зарубежные авторы") +
                   (sort === "language_asc" ? " · сортировка по языку" : "")
@@ -1030,6 +1681,15 @@ function App() {
               />
             ))}
           </div>
+
+          {tab === "search" && (
+            <Pagination
+              page={currentPage}
+              totalPages={totalPages}
+              onPage={changePage}
+              disabled={loading}
+            />
+          )}
         </>
       )}
 
