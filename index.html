@@ -50,7 +50,8 @@
   .filter select:disabled { opacity: 0.6; cursor: not-allowed; }
   .error-banner { background: #3d1f1f; border: 1px solid #f85149; color: #ffa198;
                   padding: 10px 14px; border-radius: 8px; font-size: 13px;
-                  margin-bottom: 12px; }
+                  margin-bottom: 12px; display: flex; justify-content: space-between;
+                  align-items: center; gap: 10px; flex-wrap: wrap; }
   .loader, .empty { text-align: center; padding: 60px 20px; color: #8b949e; }
   .empty h3 { color: #c9d1d9; margin: 0 0 8px; }
   .spinner { display: inline-block; width: 32px; height: 32px;
@@ -150,6 +151,8 @@
                  margin: 0 auto; background: #0d1117; border: 1px solid #30363d;
                  border-radius: 8px; image-rendering: pixelated; }
   .game-hint { color: #6e7681; font-size: 12px; margin-top: 10px; }
+  .game-topbar { display: flex; justify-content: space-between; align-items: center;
+                 gap: 10px; margin-bottom: 8px; text-align: left; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -545,6 +548,10 @@ function isProbablyCyrillic(text) {
   return cyr > lat && cyr > 5;
 }
 
+function isNetworkErrorMessage(msg) {
+  return /failed to fetch|networkerror|load failed|network request failed|typeerror/i.test(String(msg || ""));
+}
+
 /* ============================================================
    ПЕРЕВОД
    ============================================================ */
@@ -848,7 +855,7 @@ async function searchCrossref(query, opts) {
 }
 
 /* ============================================================
-   ВСТРОЕННЫЕ ФЛАГИ (inline SVG, работают на Android/Windows/офлайн)
+   ВСТРОЕННЫЕ ФЛАГИ (inline SVG)
    ============================================================ */
 function renderFlagSvg(cc) {
   const c = cc.toUpperCase();
@@ -1091,8 +1098,6 @@ function renderFlagSvg(cc) {
       );
     case "IR":
       return horizontal(["#239f40", "#ffffff", "#da0000"]);
-    case "KZ": // duplicate guard not needed, handled above
-      return horizontal(["#00afca", "#fec50c"]);
     default:
       return null;
   }
@@ -1111,7 +1116,6 @@ function FlagIcon({ code }) {
     );
   }
 
-  // Для редких стран — компактный цветной бейдж с кодом страны
   const hue = (cc.charCodeAt(0) * 37 + cc.charCodeAt(1) * 17) % 360;
   return (
     <span
@@ -1162,7 +1166,30 @@ function AuthorList({ authorsDetails, authors, limit = 6 }) {
   );
 }
 
-function OnboardingScreen({ onClose }) {
+function GameCanvas() {
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    let game = null;
+    if (canvasRef.current && window.createScientistGame) {
+      game = window.createScientistGame(canvasRef.current);
+    }
+    return () => {
+      if (game && game.destroy) game.destroy();
+    };
+  }, []);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="game-canvas"
+      width="720"
+      height="260"
+    ></canvas>
+  );
+}
+
+function OnboardingScreen({ onClose, onOpenGame }) {
   return (
     <div className="onboard-bg">
       <div className="onboard-card">
@@ -1203,16 +1230,19 @@ function OnboardingScreen({ onClose }) {
         </div>
 
         <div className="onboard-feature">
-          <div className="onboard-icon">🦕</div>
+          <div className="onboard-icon">🎮</div>
           <div>
-            <div className="onboard-title">Офлайн-игра при отсутствии сети</div>
+            <div className="onboard-title">Мини-игра «Учёный и учебники»</div>
             <div className="onboard-desc">
-              Если пропал интернет, можно сыграть за учёного, перепрыгивающего учебники.
+              Доступна по кнопке «🎮 Игра» в шапке и автоматически при отсутствии сети.
             </div>
           </div>
         </div>
 
         <div className="onboard-footer">
+          <button className="act-btn" onClick={onOpenGame}>
+            🎮 Попробовать игру
+          </button>
           <button className="btn primary" onClick={onClose}>
             Начать работу
           </button>
@@ -1222,19 +1252,31 @@ function OnboardingScreen({ onClose }) {
   );
 }
 
-function OfflineScreen() {
-  const canvasRef = useRef(null);
+function GameScreen({ onClose }) {
+  return (
+    <div className="app">
+      <div className="offline-wrap">
+        <div className="game-topbar">
+          <h2>🎮 Мини-игра: Учёный и учебники</h2>
+          <button className="act-btn" onClick={onClose}>✕ Закрыть</button>
+        </div>
+        <p>
+          Помогите учёному перепрыгивать учебники! Пробел / ↑ / клик / тап — прыжок.
+        </p>
+        <GameCanvas />
+        <div className="game-hint">
+          Летающие учебники иногда можно пропустить под собой.
+        </div>
+        <div style={{ marginTop: 14 }}>
+          <button className="act-btn" onClick={onClose}>← Вернуться к поиску</button>
+        </div>
+      </div>
+      <div className="author-credit">Кузаков Д.В., ВСФ РГУП им. В.М. Лебедева</div>
+    </div>
+  );
+}
 
-  useEffect(() => {
-    let game = null;
-    if (canvasRef.current && window.createScientistGame) {
-      game = window.createScientistGame(canvasRef.current);
-    }
-    return () => {
-      if (game && game.destroy) game.destroy();
-    };
-  }, []);
-
+function OfflineScreen({ onReconnect }) {
   return (
     <div className="app">
       <div className="offline-wrap">
@@ -1243,14 +1285,14 @@ function OfflineScreen() {
           Поиск научных статей временно недоступен. Но можно сыграть в мини-игру:<br/>
           помогите учёному перепрыгивать учебники!
         </p>
-        <canvas
-          ref={canvasRef}
-          className="game-canvas"
-          width="720"
-          height="260"
-        ></canvas>
+        <GameCanvas />
         <div className="game-hint">
-          Пробел / ↑ / клик / тап — прыжок. Летающие учебники иногда можно пропустить под собой.
+          Пробел / ↑ / клик / тап — прыжок. Игру также можно открыть в любой момент кнопкой «🎮 Игра» в шапке.
+        </div>
+        <div style={{ marginTop: 14 }}>
+          <button className="btn primary" onClick={onReconnect}>
+            🔄 Попробовать снова
+          </button>
         </div>
       </div>
       <div className="author-credit">Кузаков Д.В., ВСФ РГУП им. В.М. Лебедева</div>
@@ -1477,7 +1519,7 @@ function App() {
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
-
+  const [showGame, setShowGame] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
   const [query, setQuery] = useState("");
@@ -1573,7 +1615,13 @@ function App() {
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       console.error(e);
-      setError("Ошибка поиска: " + e.message);
+      const msg = String(e && e.message ? e.message : e);
+      if (isNetworkErrorMessage(msg)) {
+        // WebView не всегда обновляет navigator.onLine — переключаем экран вручную
+        setIsOnline(false);
+      } else {
+        setError("Ошибка поиска: " + msg);
+      }
       setResults([]);
       setTotalPages(1);
     } finally {
@@ -1683,8 +1731,12 @@ function App() {
     });
   }
 
+  if (showGame) {
+    return <GameScreen onClose={() => setShowGame(false)} />;
+  }
+
   if (!isOnline) {
-    return <OfflineScreen />;
+    return <OfflineScreen onReconnect={() => setIsOnline(true)} />;
   }
 
   const bookmarkIds = new Set(bookmarks.map((b) => b.id));
@@ -1705,7 +1757,12 @@ function App() {
 
   return (
     <div className="app">
-      {showOnboarding && <OnboardingScreen onClose={closeOnboarding} />}
+      {showOnboarding && (
+        <OnboardingScreen
+          onClose={closeOnboarding}
+          onOpenGame={() => { closeOnboarding(); setShowGame(true); }}
+        />
+      )}
 
       <header className="header">
         <div>
@@ -1715,6 +1772,11 @@ function App() {
           </div>
         </div>
         <div className="header-right">
+          <button
+            className="act-btn"
+            onClick={() => setShowGame(true)}
+            title="Мини-игра"
+          >🎮 Игра</button>
           <button
             className="act-btn"
             onClick={() => setShowOnboarding(true)}
@@ -1838,7 +1900,14 @@ function App() {
         </div>
       )}
 
-      {error && <div className="error-banner">⚠ {error}</div>}
+      {error && (
+        <div className="error-banner">
+          <span>⚠ {error}</span>
+          <button className="act-btn" onClick={() => setShowGame(true)}>
+            🎮 Запустить мини-игру
+          </button>
+        </div>
+      )}
 
       {tab === "search" && loading && results.length === 0 && (
         <div className="loader">
