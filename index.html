@@ -6,7 +6,6 @@
 <title>Научная литература · поиск и перевод</title>
 <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-<!-- Стабильная версия Babel 7, чтобы не было ошибки import outside module -->
 <script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
 <style>
   * { box-sizing: border-box; }
@@ -14,10 +13,13 @@
          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   .app { max-width: 1100px; margin: 0 auto; padding: 16px; }
   .header { display: flex; justify-content: space-between; align-items: flex-start;
-            gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+            gap: 16px; flex-wrap: wrap; margin-bottom: 16px; position: relative; }
   h1 { margin: 0; font-size: 22px; }
   .h1sub { color: #8b949e; font-weight: 400; font-size: 14px; }
   .subtitle { color: #8b949e; font-size: 12px; margin-top: 2px; }
+  .author-credit { position: absolute; top: 0; right: 0; font-size: 10px; color: #6e7681;
+                   background: #161b22; border: 1px solid #30363d; border-radius: 12px;
+                   padding: 2px 10px; white-space: nowrap; }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
   .tab { background: #21262d; border: 1px solid #30363d; color: #8b949e;
          padding: 6px 14px; border-radius: 16px; font-size: 13px; cursor: pointer; }
@@ -84,6 +86,9 @@
   .act-btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .badge-ru { background: #1f2937; border: 1px solid #30363d; color: #8b949e;
               padding: 4px 8px; border-radius: 6px; font-size: 11px; }
+  .author-list { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+  .author-item { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: #8b949e; }
+  .author-flags { font-size: 14px; line-height: 1; }
   .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.85);
               display: flex; align-items: center; justify-content: center;
               padding: 16px; z-index: 100; overflow-y: auto; }
@@ -113,10 +118,7 @@
 <script type="text/babel" data-presets="react">
 const { useState, useEffect } = React;
 
-/* ============================================================
-   КОНСТАНТЫ
-   ============================================================ */
-const TARGET_LANG = "ru"; // перевод всегда на русский
+const TARGET_LANG = "ru";
 
 /* ============================================================
    УТИЛИТЫ
@@ -169,10 +171,25 @@ function isProbablyCyrillic(text) {
   return cyr > lat && cyr > 5;
 }
 
-/* ============================================================
-   ПЕРЕВОД: Lingva -> Google gtx -> MyMemory
-   ============================================================ */
+/* Преобразование кода страны ISO в эмодзи флага */
+function countryCodeToFlag(code) {
+  if (!code || typeof code !== "string") return "";
+  const cc = code.toUpperCase();
+  if (cc.length !== 2) return "";
+  const offset = 127397;
+  const chars = [...cc].map((c) => String.fromCodePoint(c.charCodeAt(0) + offset));
+  return chars.join("");
+}
 
+function countriesToFlags(countries) {
+  if (!Array.isArray(countries) || countries.length === 0) return "";
+  const unique = [...new Set(countries.map((c) => String(c).toUpperCase()))];
+  return unique.map(countryCodeToFlag).join("");
+}
+
+/* ============================================================
+   ПЕРЕВОД
+   ============================================================ */
 async function translateViaLingva(text, sourceLang, targetLang) {
   const chunks = chunkText(text, 400);
   const out = [];
@@ -268,17 +285,51 @@ async function translateText(text, sourceLang, targetLang) {
 
 function normalizeOpenAlex(w) {
   const abstract = reconstructAbstract(w.abstract_inverted_index);
-  const authors = (w.authorships || [])
+  const authorships = w.authorships || [];
+
+  const authors = authorships
     .map((a) => a.author && a.author.display_name)
     .filter(Boolean);
+
+  // Детали авторов: имя + страны (ISO alpha-2)
+  const authorsDetails = authorships
+    .map((a) => {
+      const name = a.author && a.author.display_name;
+      if (!name) return null;
+      let countries = [];
+      if (Array.isArray(a.countries) && a.countries.length > 0) {
+        countries = a.countries;
+      } else if (Array.isArray(a.institutions)) {
+        countries = a.institutions
+          .map((inst) => inst && inst.country_code)
+          .filter(Boolean);
+      }
+      return {
+        name,
+        countries: [...new Set(countries.map((c) => String(c).toUpperCase()))],
+      };
+    })
+    .filter(Boolean);
+
+  // Отечественная публикация: все авторы имеют российскую аффилиацию (RU)
+  let isRussian = false;
+  if (authorsDetails.length > 0) {
+    const allHaveCountries = authorsDetails.every((a) => a.countries.length > 0);
+    const allRussian = authorsDetails.every((a) => a.countries.includes("RU"));
+    isRussian = allHaveCountries && allRussian;
+  }
+
   const sourceObj = w.primary_location && w.primary_location.source;
   const venue = (sourceObj && sourceObj.display_name) || "";
   const sourceCountry = ((sourceObj && sourceObj.country_code) || "").toLowerCase();
+
   return {
     id: w.id,
     title: w.title || w.display_name || "Без названия",
     abstract,
     authors,
+    authorsDetails,
+    isRussian,
     year: w.publication_year || null,
     venue,
     sourceCountry,
@@ -297,6 +348,7 @@ function normalizeCrossref(w) {
   const authors = (w.author || [])
     .map((a) => [a.given, a.family].filter(Boolean).join(" "))
     .filter(Boolean);
+  const authorsDetails = authors.map((name) => ({ name, countries: [] }));
   const abstract = (w.abstract || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
   const year =
     (w.published && w.published["date-parts"] && w.published["date-parts"][0] &&
@@ -314,6 +366,8 @@ function normalizeCrossref(w) {
     title: (w.title && w.title[0]) || "Без названия",
     abstract,
     authors,
+    authorsDetails,
+    isRussian: false, // Crossref не даёт стран авторов — считаем зарубежной
     year,
     venue,
     sourceCountry: "",
@@ -328,11 +382,10 @@ function normalizeCrossref(w) {
 }
 
 async function searchOpenAlex(query, opts) {
-  const params = new URLSearchParams({ search: query, "per-page": "50" });
+  const params = new URLSearchParams({ search: query, "per-page": "100" });
   const baseFilters = [];
   if (opts.fromYear) baseFilters.push("from_publication_date:" + opts.fromYear + "-01-01");
   if (opts.toYear) baseFilters.push("to_publication_date:" + opts.toYear + "-12-31");
-  // Исключаем украинских авторов (по прежнему требованию)
   baseFilters.push("authorships.countries:!ua");
   if (opts.author && opts.author.trim()) {
     baseFilters.push("raw_author_name.search:" + opts.author.trim());
@@ -341,58 +394,36 @@ async function searchOpenAlex(query, opts) {
     baseFilters.push("language:" + opts.language);
   }
 
+  // Для российских журналов/авторов запрашиваем с фильтром по RU,
+  // чтобы отсечь заведомо зарубежные, а точную проверку делаем на клиенте.
+  if (opts.journalScope === "russian") {
+    baseFilters.push("authorships.countries:ru");
+  }
+
   const sortMap = {
     relevance: "relevance_score:desc",
     citations: "cited_by_count:desc",
     date_desc: "publication_date:desc",
     date_asc: "publication_date:asc",
-    language_asc: "relevance_score:desc", // сортировка по языку на клиенте
+    language_asc: "relevance_score:desc",
   };
   params.set("sort", sortMap[opts.sort] || "relevance_score:desc");
 
-  // Фильтр по стране журнала
-  let scopeFilter = null;
-  if (opts.journalScope === "russian") {
-    scopeFilter = "primary_location.source.country_code:ru";
-  } else if (opts.journalScope === "foreign") {
-    scopeFilter = "primary_location.source.country_code:!ru";
-  }
+  const p = new URLSearchParams(params);
+  if (baseFilters.length) p.set("filter", baseFilters.join(","));
 
-  async function doFetch(filters) {
-    const p = new URLSearchParams(params);
-    if (filters.length) p.set("filter", filters.join(","));
-    return await fetch("https://api.openalex.org/works?" + p.toString());
-  }
-
-  let filtersWithScope = scopeFilter ? [...baseFilters, scopeFilter] : baseFilters;
-  let res = await doFetch(filtersWithScope);
-
-  // Если OpenAlex не принял primary_location.source.country_code — пробуем locations.source.country_code
-  if (res.status === 400 && scopeFilter) {
-    let altFilter = null;
-    if (opts.journalScope === "russian") altFilter = "locations.source.country_code:ru";
-    if (opts.journalScope === "foreign") altFilter = "locations.source.country_code:!ru";
-    if (altFilter) {
-      res = await doFetch([...baseFilters, altFilter]);
-    }
-  }
-
-  // Если всё равно 400 — делаем запрос без фильтра страны и фильтруем на клиенте
-  let clientFilterScope = null;
-  if (res.status === 400 && scopeFilter) {
-    res = await doFetch(baseFilters);
-    clientFilterScope = opts.journalScope;
-  }
-
+  const res = await fetch("https://api.openalex.org/works?" + p.toString());
   if (!res.ok) throw new Error("OpenAlex HTTP " + res.status);
   const data = await res.json();
   let items = (data.results || []).map(normalizeOpenAlex);
 
-  if (clientFilterScope === "russian") {
-    items = items.filter((it) => it.sourceCountry === "ru");
-  } else if (clientFilterScope === "foreign") {
-    items = items.filter((it) => it.sourceCountry !== "ru");
+  // Клиентская фильтрация по гражданству авторов
+  if (opts.journalScope === "russian") {
+    items = items.filter((it) => it.isRussian === true);
+  } else if (opts.journalScope === "foreign") {
+    items = items.filter((it) => it.isRussian === false);
   }
+
   return items;
 }
 
@@ -409,12 +440,44 @@ async function searchCrossref(query, opts) {
   const res = await fetch("https://api.crossref.org/works?" + params.toString());
   if (!res.ok) throw new Error("Crossref HTTP " + res.status);
   const data = await res.json();
-  return ((data.message && data.message.items) || []).map(normalizeCrossref);
+  let items = ((data.message && data.message.items) || []).map(normalizeCrossref);
+
+  // Crossref не даёт стран авторов; для российских журналов фильтруем по стране журнала (если есть)
+  if (opts.journalScope === "russian") {
+    items = items.filter((it) => it.sourceCountry === "ru");
+  }
+  return items;
 }
 
 /* ============================================================
    КОМПОНЕНТЫ
    ============================================================ */
+
+function AuthorList({ authorsDetails, authors }) {
+  const details = authorsDetails && authorsDetails.length > 0
+    ? authorsDetails
+    : (authors || []).map((name) => ({ name, countries: [] }));
+
+  if (details.length === 0) return null;
+
+  return (
+    <div className="author-list">
+      {details.slice(0, 6).map((a, idx) => (
+        <span className="author-item" key={idx}>
+          {a.name}
+          {a.countries && a.countries.length > 0 && (
+            <span className="author-flags" title={a.countries.join(", ")}>
+              {countriesToFlags(a.countries)}
+            </span>
+          )}
+        </span>
+      ))}
+      {details.length > 6 && (
+        <span className="author-item">и др. (всего {details.length})</span>
+      )}
+    </div>
+  );
+}
 
 function ResultCard({
   item, translation, translating, onTranslate, onDetails,
@@ -441,12 +504,7 @@ function ResultCard({
       {showOriginal && (
         <div className="result-original-title">{item.title}</div>
       )}
-      {item.authors.length > 0 && (
-        <div className="result-meta">
-          {item.authors.slice(0, 4).join(", ")}
-          {item.authors.length > 4 && " и др. (всего " + item.authors.length + ")"}
-        </div>
-      )}
+      <AuthorList authorsDetails={item.authorsDetails} authors={item.authors} />
       <div className="result-meta">
         {item.year && <span>{item.year}</span>}
         {item.venue && <span> · {item.venue}</span>}
@@ -514,9 +572,9 @@ function DetailsModal({
           <button className="modal-close" onClick={onClose}>×</button>
         </div>
         <div className="modal-body">
-          {item.authors.length > 0 && (
-            <div className="modal-authors">{item.authors.join(", ")}</div>
-          )}
+          <div className="modal-authors">
+            <AuthorList authorsDetails={item.authorsDetails} authors={item.authors} />
+          </div>
           <div className="modal-meta">
             {item.year && <span>{item.year}</span>}
             {item.venue && <span> · {item.venue}</span>}
@@ -571,7 +629,7 @@ function DetailsModal({
 function App() {
   const [query, setQuery] = useState("");
   const [author, setAuthor] = useState("");
-  const [journalScope, setJournalScope] = useState("foreign"); // russian | foreign
+  const [journalScope, setJournalScope] = useState("foreign");
   const [source, setSource] = useState("openalex");
   const [sort, setSort] = useState("relevance");
   const [fromYear, setFromYear] = useState("");
@@ -603,13 +661,6 @@ function App() {
       localStorage.setItem("sci_lit_bookmarks", JSON.stringify(bookmarks.slice(0, 200)));
     } catch (e) { /* ignore */ }
   }, [bookmarks]);
-
-  // Для российских журналов принудительно OpenAlex
-  useEffect(() => {
-    if (journalScope === "russian" && source === "crossref") {
-      setSource("openalex");
-    }
-  }, [journalScope, source]);
 
   async function runSearch(optsOverride = {}) {
     const effectiveScope = optsOverride.journalScope || journalScope;
@@ -749,7 +800,6 @@ function App() {
   const bookmarkIds = new Set(bookmarks.map((b) => b.id));
   const displayed = tab === "bookmarks" ? bookmarks : results;
 
-  // Клиентская сортировка по языку
   const sortedDisplayed = [...displayed].sort((a, b) => {
     if (sort === "language_asc") {
       return (a.language || "zz").localeCompare(b.language || "zz");
@@ -769,9 +819,10 @@ function App() {
         <div>
           <h1>📚 Научная литература <span className="h1sub">· с переводом</span></h1>
           <div className="subtitle">
-            Поиск по OpenAlex и Crossref · фильтр по российским / зарубежным журналам · перевод на русский
+            Поиск по OpenAlex и Crossref · фильтр по авторам (Россия / зарубежные) · перевод на русский
           </div>
         </div>
+        <div className="author-credit">Кузаков Д.В., ВСФ РГУП им. В.М. Лебедева</div>
         <div className="tabs">
           <button
             className={"tab" + (tab === "search" ? " active" : "")}
@@ -790,7 +841,7 @@ function App() {
 
       {tab === "search" && (
         <div className="scope-row">
-          <span className="scope-label">Журналы:</span>
+          <span className="scope-label">Авторы:</span>
           <button
             className={"tab" + (journalScope === "foreign" ? " active" : "")}
             onClick={() => changeScope("foreign")}
@@ -845,9 +896,6 @@ function App() {
               {journalScope !== "russian" && <option value="crossref">Crossref</option>}
             </select>
           </label>
-          {journalScope === "russian" && (
-            <span className="scope-label">(для российских журналов используется OpenAlex)</span>
-          )}
           {source === "openalex" && (
             <label className="filter">
               <span>Сортировка:</span>
@@ -922,7 +970,7 @@ function App() {
         results.length === 0 && (
         <div className="empty">
           <h3>Ничего не найдено</h3>
-          <div>Попробуйте изменить запрос, автора, язык или переключить журналы (российские / зарубежные)</div>
+          <div>Попробуйте изменить запрос, автора, язык или переключить фильтр (российские / зарубежные)</div>
         </div>
       )}
 
@@ -933,7 +981,7 @@ function App() {
               {tab === "search"
                 ? "Найдено: " + sortedDisplayed.length +
                   (source === "openalex" ? " · источник: OpenAlex" : " · источник: Crossref") +
-                  (journalScope === "russian" ? " · 🇷🇺 российские журналы" : " · 🌍 зарубежные журналы") +
+                  (journalScope === "russian" ? " · 🇷🇺 российские авторы" : " · 🌍 зарубежные авторы") +
                   (sort === "language_asc" ? " · сортировка по языку" : "")
                 : "Закладок: " + bookmarks.length}
             </div>
